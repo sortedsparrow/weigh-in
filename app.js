@@ -317,7 +317,7 @@ $("export").onclick = async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 };
 function renderNotice() {
-  const text = !data.configured ? "Saved on this device only. No database connected yet."
+  const text = !data.configured ? ""
     : !data.state.session ? "Not backed up. Sign in to sync."
     : data.status === "offline" && data.unsynced() ? "Offline. Changes will sync when you reconnect."
     : data.status === "error" ? "Couldn’t reach the database. Tap to try again." : "";
