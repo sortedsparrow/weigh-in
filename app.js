@@ -81,8 +81,8 @@ function renderToday(all, pts) {
     : pace.kind === "noplan" ? `Highest average ${one(highest(pts).trend)}`
     : pace.kind === "nodata" ? `Last weigh-in was ${withYear(last.day)}`
     : pace.kind === "reached" ? `You’re at your target of ${plan.goal}`
-    : pace.diff > 0 ? `${one(pace.diff)} above today’s target of ${t}`
-    : pace.diff < 0 ? `${one(-pace.diff)} under today’s target of ${t}` : `Right on today’s target of ${t}`;
+    : pace.diff > 0 ? `${one(pace.diff)} above your target average of ${t}`
+    : pace.diff < 0 ? `${one(-pace.diff)} under your target average of ${t}` : `Right on your target average of ${t}`;
   renderFast(all, plan);
   const mine = all.filter((e) => e.day === today);
   $("today-card").hidden = !mine.length;

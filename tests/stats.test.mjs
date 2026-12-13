@@ -1,7 +1,7 @@
 // Run: node --test tests/stats.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { series, highest, planStart, targetOn, finishNum, paceOn, fastState, startOptions, makeFast, fastDay, upgradePlan, tidyPlan, weeklyRate, newPlan, dayNum, numDay } from "../stats.js";
+import { series, highest, planStart, scheduledOn, targetAverage, finishNum, paceOn, fastState, startOptions, makeFast, fastDay, upgradePlan, tidyPlan, weeklyRate, newPlan, dayNum, numDay } from "../stats.js";
 
 const e = (day, time, lb) => ({ day, time, lb });
 const at = (day, time) => new Date(`${day}T${time}:00`);
@@ -22,14 +22,32 @@ test("highest average, pace and finish date", () => {
   const p = series(now(198));
   assert.equal(highest(p).trend, 200);
   const s = planStart(p, plan());
-  assert.equal(targetOn(dayNum(D), s, plan()), 198);
+  assert.equal(scheduledOn(dayNum(D), s, plan()), 198);
   assert.equal(numDay(finishNum(s, plan())), numDay(dayNum(back(14)) + 140));
-  assert.equal(targetOn(dayNum(D) + 999, s, plan()), 180);
+  assert.equal(scheduledOn(dayNum(D) + 999, s, plan()), 180);
 });
 test("levels: on, over, exactly 2 over, well above, reached", () => {
   for (const [lb, kind] of [[197, "on"], [198, "on"], [198.1, "over"], [200, "over"], [200.1, "well"], [180, "reached"]])
     assert.equal(paceOn(now(lb), plan(), dayNum(D)).kind, kind, String(lb));
 });
+// A flat first week at 220, then `perWeek` lost from day 0. `weigh` picks which days are logged.
+const run = (perWeek, days, weigh = () => true, extra = 0) => {
+  const es = [];
+  for (let d = -6; d <= days; d++) if (d <= 0 || weigh(d)) es.push(e(numDay(dayNum("2026-06-01") + d), "07:00", 220 - (Math.max(0, d) * perWeek) / 7 + (d > 0 ? extra : 0)));
+  return es;
+};
+const goal2 = { ...newPlan(), goal: 150, weekly: 2, startDay: "2026-06-01" };
+const diffs = (make) => Array.from({ length: 60 }, (_, d) => d + 1).map((d) => paceOn(make(d), goal2, dayNum("2026-06-01") + d)).filter((p) => p.kind !== "nodata");
+test("exactly on schedule never suggests a fast, daily or with missed days", () => {
+  for (const weigh of [() => true, (d) => d % 2 === 0, (d) => d % 5 === 0, (d) => d % 7 < 2, (d) => d > 20])
+    for (const p of diffs((d) => run(2, d, weigh))) assert.deepEqual([p.kind, Math.abs(p.diff)], ["on", 0]);
+});
+test("being behind still shows, by the full amount", () => {
+  for (const p of diffs((d) => run(2, d, () => true, 1.5)).slice(7)) assert.deepEqual([p.kind, p.diff], ["over", 1.5]);
+  assert.equal(diffs((d) => run(1, d)).at(-1).kind, "well", "losing half as fast as planned");
+  assert.equal(diffs((d) => run(0, d)).at(2).kind, "over", "not losing is noticed within days");
+});
+test("losing faster than planned is on pace", () => assert.ok(diffs((d) => run(2.5, d)).every((p) => p.kind === "on")));
 test("a new highest average does not reset the pace", () => assert.equal(paceOn(now(210), plan(), dayNum(D)).kind, "well"));
 const st = (lb, fasts, when, p = plan()) => fastState(now(lb), p, fasts, when);
 const next = numDay(dayNum(D) + 1);

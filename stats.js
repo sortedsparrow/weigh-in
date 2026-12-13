@@ -44,9 +44,18 @@ export function planStart(pts, plan) {
   return { n: Math.max(n, p.n), lb: p.trend };
 }
 
-export const targetOn = (n, start, plan) => Math.max(plan.goal, start.lb - (plan.weekly / 7) * Math.max(0, n - start.n));
+// The weight that is exactly on schedule for a day.
+export const scheduledOn = (n, start, plan) => Math.max(plan.goal, start.lb - (plan.weekly / 7) * Math.max(0, n - start.n));
 export function finishNum(start, plan) {
   return plan.goal == null || start.lb <= plan.goal ? null : start.n + Math.ceil(((start.lb - plan.goal) / plan.weekly) * 7);
+}
+
+// What the 7-day average would read on pts[i] if every weigh-in so far had been exactly on schedule.
+// It averages the schedule over the days really weighed, so it trails the schedule just as your own
+// average does: in the first week, every day, or with days missed.
+export function targetAverage(pts, i, start, plan) {
+  const days = pts.slice(0, i + 1).filter((p) => p.n > pts[i].n - 7);
+  return days.reduce((s, p) => s + scheduledOn(p.n, start, plan), 0) / days.length;
 }
 
 // kind: noplan | nodata (nothing in the last 7 days) | reached | on | over | well
@@ -54,8 +63,8 @@ export function paceOn(entries, plan, n) {
   if (plan.goal == null) return { kind: "noplan" };
   const pts = series(entries), last = pts.at(-1);
   if (!last || n - last.n > 6) return { kind: "nodata" };
-  const target = targetOn(n, planStart(pts, plan), plan);
-  const diff = round1(round1(last.trend) - round1(target));
+  const diff = round1(last.trend - targetAverage(pts, pts.length - 1, planStart(pts, plan), plan));
+  const target = round1(round1(last.trend) - diff); // so the numbers on screen always add up
   const kind = round1(last.trend) <= plan.goal ? "reached" : diff <= 0 ? "on" : diff > plan.over ? "well" : "over";
   return { kind, target, diff };
 }

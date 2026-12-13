@@ -1,4 +1,4 @@
-import { dayNum, numDay, targetOn, finishNum } from "./stats.js";
+import { dayNum, numDay, targetAverage } from "./stats.js";
 import { fmtDay } from "./format.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -33,9 +33,7 @@ export function drawChart(box, all, { days, goal, now, pace }) {
   const x0 = Math.min(pts[0].n, x1 - 6);
   const pacePts = [];
   if (pace) {
-    const at = (n) => [n, targetOn(n, pace.start, pace.plan)], end = finishNum(pace.start, pace.plan);
-    const a = Math.max(x0, pace.start.n);
-    if (a < x1) pacePts.push(at(a), ...(end > a && end < x1 ? [at(end)] : []), at(x1));
+    all.forEach((p, i) => { if (p.n >= Math.max(x0, pace.start.n)) pacePts.push([p.n, targetAverage(all, i, pace.start, pace.plan)]); });
     for (const [, v] of pacePts) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   }
   // Show the goal line only once it is close enough not to flatten the data.
