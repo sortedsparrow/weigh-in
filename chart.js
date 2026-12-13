@@ -1,4 +1,4 @@
-import { dayNum, numDay, targetAverage } from "./stats.js";
+import { dayNum, numDay, targetAverage, finishNum } from "./stats.js";
 import { fmtDay } from "./format.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -12,6 +12,27 @@ function el(tag, attrs, parent, text) {
 function step(span, want) {
   const raw = span / want, mag = 10 ** Math.floor(Math.log10(raw));
   return Math.max(1, [1, 2, 5, 10].find((m) => m * mag >= raw) * mag);
+}
+
+// "12/1", or "12/1/26" when the chart covers more than a year.
+const shortDate = (n, year) => { const [y, m, d] = numDay(n).split("-").map(Number); return `${m}/${d}${year ? `/${y % 100}` : ""}`; };
+
+// The first and last day, with the 1st of each month between them, or as many as fit.
+// Short charts get evenly spaced days instead.
+function dateTicks(x0, x1, width, labelW) {
+  const span = x1 - x0, px = width / span, fits = (a, b) => (b - a) * px >= labelW;
+  if (span < 60) {
+    const k = Math.min(span, Math.max(1, Math.min(4, Math.floor(width / labelW) - 1)));
+    return Array.from({ length: k + 1 }, (_, i) => Math.round(x0 + (span * i) / k));
+  }
+  const every = [1, 2, 3, 6, 12].find((m) => m * 28 * px >= labelW) ?? 12;
+  const out = [x0], [y, m] = numDay(x0).split("-").map(Number);
+  for (let i = m; ; i++) {
+    const n = Math.round(Date.UTC(y, i, 1) / 86400000);
+    if (n >= x1) break;
+    if (i % every === 0 && fits(out.at(-1), n) && fits(n, x1)) out.push(n);
+  }
+  return [...out, x1];
 }
 
 // Dots are each day's average, the solid line is the 7-day average, the dashed line is the target pace.
@@ -29,19 +50,23 @@ export function drawChart(box, all, { days, goal, now, pace }) {
   }
   const W = box.clientWidth, H = 230, L = 34, R = 10, T = 12, B = 26;
   let lo = Math.min(...pts.map((p) => Math.min(p.lb, p.trend))), hi = Math.max(...pts.map((p) => Math.max(p.lb, p.trend)));
-  const x1 = Math.max(dayNum(now), pts.at(-1).n);
+  const last = pts.at(-1);
+  // The All view runs on to the goal date, so the whole plan is in sight.
+  const finish = !days && pace ? finishNum(pace.start, pace.plan) : null;
+  const x1 = Math.max(dayNum(now), last.n, finish ?? 0);
   const x0 = Math.min(pts[0].n, x1 - 6);
   const pacePts = [];
   if (pace) {
     all.forEach((p, i) => { if (p.n >= Math.max(x0, pace.start.n)) pacePts.push([p.n, targetAverage(all, i, pace.start, pace.plan)]); });
+    if (finish > last.n) pacePts.push([finish, pace.plan.goal]);
     for (const [, v] of pacePts) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   }
   // Show the goal line only once it is close enough not to flatten the data.
   const near = Math.max(hi - lo, 6);
-  const showGoal = goal != null && goal >= lo - near && goal <= hi + near;
+  const showGoal = goal != null && (finish || (goal >= lo - near && goal <= hi + near));
   if (showGoal) { lo = Math.min(lo, goal); hi = Math.max(hi, goal); }
   if (hi - lo < 4) { const m = (hi + lo) / 2; lo = m - 2; hi = m + 2; }
-  const s = step(hi - lo, 4);
+  const s = step(hi - lo, 5);
   lo = Math.floor((lo - s * 0.1) / s) * s; hi = Math.ceil((hi + s * 0.1) / s) * s;
 
   const X = (n) => L + ((n - x0) / (x1 - x0)) * (W - L - R);
@@ -53,12 +78,8 @@ export function drawChart(box, all, { days, goal, now, pace }) {
     el("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: "grid" }, svg);
     el("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end", class: "tick" }, svg, Math.round(v));
   }
-  const ticks = W > 480 ? 5 : 3, span = x1 - x0;
-  for (let i = 0; i < ticks; i++) {
-    const n = Math.round(x0 + (span * i) / (ticks - 1));
-    const opts = span > 330 ? { month: "short", year: "numeric" } : undefined;
-    el("text", { x: X(n), y: H - 6, class: "tick", "text-anchor": i === 0 ? "start" : i === ticks - 1 ? "end" : "middle" }, svg, fmtDay(numDay(n), opts));
-  }
+  const year = x1 - x0 > 366, ticks = dateTicks(x0, x1, W - L - R, year ? 78 : 42);
+  ticks.forEach((n, i) => el("text", { x: X(n), y: H - 6, class: "tick", "text-anchor": i === 0 ? "start" : i === ticks.length - 1 ? "end" : "middle" }, svg, shortDate(n, year)));
   if (showGoal) {
     el("line", { x1: L, x2: W - R, y1: Y(goal), y2: Y(goal), class: "goal" }, svg);
     el("text", { x: L + 4, y: Y(goal) - 6, class: "goal-label" }, svg, `Goal ${goal}`);
@@ -68,7 +89,7 @@ export function drawChart(box, all, { days, goal, now, pace }) {
   const path = (ps) => ps.map(([n, v], i) => `${i ? "L" : "M"}${X(n).toFixed(1)} ${Y(v).toFixed(1)}`).join("");
   if (pacePts.length) el("path", { d: path(pacePts), class: "pace" }, svg);
   el("path", { d: path(pts.map((p) => [p.n, p.trend])), class: "trend" }, svg);
-  const end = pts.at(-1);
+  const end = last;
   el("circle", { cx: X(end.n), cy: Y(end.trend), r: 5, class: "end" }, svg);
 
   // Touch or hover anywhere to read the nearest weigh-in.
@@ -80,18 +101,35 @@ export function drawChart(box, all, { days, goal, now, pace }) {
   const tv = document.createElement("strong"), ta = document.createElement("span"), td = document.createElement("span");
   tip.append(tv, ta, td); box.append(tip);
   const hide = () => { tip.hidden = true; hover.setAttribute("visibility", "hidden"); };
+  const place = (n, v) => {
+    rule.setAttribute("x1", X(n)); rule.setAttribute("x2", X(n));
+    mark.setAttribute("cx", X(n)); mark.setAttribute("cy", Y(v));
+    hover.setAttribute("visibility", "visible");
+  };
+  const settle = (n) => {
+    tip.hidden = false;
+    const w = tip.offsetWidth, left = X(n) > W / 2 ? X(n) - w - 10 : X(n) + 10;
+    tip.style.left = `${Math.max(0, Math.min(W - w, left))}px`;
+  };
   const move = (e) => {
     const px = e.clientX - svg.getBoundingClientRect().left;
+    if (finish > last.n && px > X(last.n) + 12) {
+      // Past today there are no weigh-ins, so read the target for that day.
+      const [[an, av], [bn, bv]] = pacePts.slice(-2);
+      const n = Math.min(bn, Math.round(x0 + ((px - L) / (W - L - R)) * (x1 - x0)));
+      place(n, av + ((n - an) / (bn - an)) * (bv - av));
+      tv.textContent = `Target ${(av + ((n - an) / (bn - an)) * (bv - av)).toFixed(1)}`;
+      ta.textContent = "";
+      td.textContent = fmtDay(numDay(n), { month: "short", day: "numeric", year: "numeric" });
+      settle(n);
+      return;
+    }
     const p = pts.reduce((a, b) => (Math.abs(X(b.n) - px) < Math.abs(X(a.n) - px) ? b : a));
-    rule.setAttribute("x1", X(p.n)); rule.setAttribute("x2", X(p.n));
-    mark.setAttribute("cx", X(p.n)); mark.setAttribute("cy", Y(p.trend));
-    hover.setAttribute("visibility", "visible");
+    place(p.n, p.trend);
     tv.textContent = `${p.lb.toFixed(1)} lb${p.count > 1 ? ` from ${p.count}` : ""}`;
     ta.textContent = `7-day average ${p.trend.toFixed(1)}`;
     td.textContent = fmtDay(p.day, { weekday: "short", month: "short", day: "numeric" });
-    tip.hidden = false;
-    const w = tip.offsetWidth, left = X(p.n) > W / 2 ? X(p.n) - w - 10 : X(p.n) + 10;
-    tip.style.left = `${Math.max(0, Math.min(W - w, left))}px`;
+    settle(p.n);
   };
   svg.addEventListener("pointerdown", move);
   svg.addEventListener("pointermove", move);
