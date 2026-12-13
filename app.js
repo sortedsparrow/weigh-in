@@ -159,9 +159,13 @@ const fastCards = {
 
 /* ---- Progress ---- */
 let range = Number(localStorage.getItem("weigh-in-range") ?? 90), showAll = false;
+function drawWeight(box, pts, height) {
+  const plan = data.state.plan, start = planStart(pts, plan), on = Boolean(plan.goal != null && start && start.lb > plan.goal);
+  drawChart(box, pts, { days: range, goal: plan.goal, now: localDay(), pace: on ? { start, plan } : null, height });
+  return on;
+}
 function renderProgress(all, pts) {
-  const plan = data.state.plan, start = planStart(pts, plan), on = plan.goal != null && start && start.lb > plan.goal;
-  drawChart($("chart"), pts, { days: range, goal: plan.goal, now: localDay(), pace: on ? { start, plan } : null });
+  const plan = data.state.plan, on = drawWeight($("chart"), pts);
   $("legend").hidden = !pts.length;
   $("k-pace").hidden = !on;
   for (const b of $("ranges").children) b.setAttribute("aria-pressed", Number(b.dataset.days) === range);
@@ -331,8 +335,13 @@ $("notice").onclick = () => {
 };
 
 /* ---- Keeping the screen current ---- */
+const sideways = matchMedia("(orientation: landscape) and (max-height: 500px)");
 function render() {
-  const all = logs(), pts = series(all);
+  const all = logs(), pts = series(all), wide = sideways.matches;
+  // Phone on its side: only the chart, filling the screen. The screen underneath keeps its place.
+  $("wide").hidden = !wide;
+  document.body.classList.toggle("sideways", wide);
+  if (wide) { drawWeight($("wide-chart"), pts, $("wide-chart").clientHeight); return; }
   renderNotice();
   if (view === "today") renderToday(all, pts);
   if (view === "progress") renderProgress(all, pts);
@@ -343,7 +352,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { re
 addEventListener("online", () => data.sync());
 setInterval(() => { if (!document.hidden && view === "today") render(); }, 30000);
 let width = innerWidth;
-addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; render(); } });
+addEventListener("resize", () => { if (innerWidth !== width || sideways.matches) { width = innerWidth; render(); } });
+sideways.addEventListener("change", render);
 
 show("today");
 data.sync();

@@ -17,27 +17,34 @@ function step(span, want) {
 // "12/1", or "12/1/26" when the chart covers more than a year.
 const shortDate = (n, year) => { const [y, m, d] = numDay(n).split("-").map(Number); return `${m}/${d}${year ? `/${y % 100}` : ""}`; };
 
-// The first and last day, with the 1st of each month between them, or as many as fit.
-// Short charts get evenly spaced days instead.
-function dateTicks(x0, x1, width, labelW) {
-  const span = x1 - x0, px = width / span, fits = (a, b) => (b - a) * px >= labelW;
+// Labels along the bottom: [[day, text], ...]. Longer charts label the 1st of every month, as 12/1,
+// Dec or D, whichever fits. Charts under two months get evenly spaced days.
+function dateTicks(x0, x1, width) {
+  const span = x1 - x0;
   if (span < 60) {
-    const k = Math.min(span, Math.max(1, Math.min(4, Math.floor(width / labelW) - 1)));
-    return Array.from({ length: k + 1 }, (_, i) => Math.round(x0 + (span * i) / k));
+    const gap = Math.ceil((42 * span) / width), out = [];
+    for (let n = x1; n >= x0; n -= gap) out.unshift([n, shortDate(n)]); // counted back from the last day
+    return out;
   }
-  const every = [1, 2, 3, 6, 12].find((m) => m * 28 * px >= labelW) ?? 12;
-  const out = [x0], [y, m] = numDay(x0).split("-").map(Number);
-  for (let i = m; ; i++) {
-    const n = Math.round(Date.UTC(y, i, 1) / 86400000);
-    if (n >= x1) break;
-    if (i % every === 0 && fits(out.at(-1), n) && fits(n, x1)) out.push(n);
+  const month = (28 * width) / span; // px for the shortest month
+  // Past about two years even single letters collide, so label fewer months, then only years.
+  const every = month >= 10 ? 1 : [3, 6, 12, 24, 60].find((m) => m * month >= 30) ?? 120;
+  const text = (n) => {
+    if (every >= 12) return numDay(n).slice(0, 4);
+    const name = fmtDay(numDay(n), { month: "short" });
+    return every > 1 ? name : month >= 32 ? shortDate(n) : month >= 24 ? name : name[0];
+  };
+  const out = [], [y, m] = numDay(x0).split("-").map(Number);
+  for (let i = m - 1; ; i++) {
+    const n = Date.UTC(y, i, 1) / 86400000;
+    if (n > x1) return out;
+    if (n >= x0 && (y * 12 + i) % every === 0) out.push([n, text(n)]);
   }
-  return [...out, x1];
 }
 
 // Dots are each day's average, the solid line is the 7-day average, the dashed line is the target pace.
 // pace: { start, plan } or null.
-export function drawChart(box, all, { days, goal, now, pace }) {
+export function drawChart(box, all, { days, goal, now, pace, height = 244 }) {
   box.replaceChildren();
   const from = days ? dayNum(now) - days + 1 : -Infinity;
   const pts = all.filter((p) => p.n >= from);
@@ -48,7 +55,7 @@ export function drawChart(box, all, { days, goal, now, pace }) {
     box.append(p);
     return;
   }
-  const W = box.clientWidth, H = 230, L = 34, R = 10, T = 12, B = 26;
+  const W = box.clientWidth, H = height, L = 34, R = 12, T = 12;
   let lo = Math.min(...pts.map((p) => Math.min(p.lb, p.trend))), hi = Math.max(...pts.map((p) => Math.max(p.lb, p.trend)));
   const last = pts.at(-1);
   // The All view runs on to the goal date, so the whole plan is in sight.
@@ -69,6 +76,8 @@ export function drawChart(box, all, { days, goal, now, pace }) {
   const s = step(hi - lo, 5);
   lo = Math.floor((lo - s * 0.1) / s) * s; hi = Math.ceil((hi + s * 0.1) / s) * s;
 
+  // Longer charts add a second line with the exact first and last dates.
+  const long = x1 - x0 >= 60, B = long ? 42 : 26;
   const X = (n) => L + ((n - x0) / (x1 - x0)) * (W - L - R);
   const Y = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B);
 
@@ -78,13 +87,21 @@ export function drawChart(box, all, { days, goal, now, pace }) {
     el("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: "grid" }, svg);
     el("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end", class: "tick" }, svg, Math.round(v));
   }
-  const year = x1 - x0 > 366, ticks = dateTicks(x0, x1, W - L - R, year ? 78 : 42);
-  ticks.forEach((n, i) => el("text", { x: X(n), y: H - 6, class: "tick", "text-anchor": i === 0 ? "start" : i === ticks.length - 1 ? "end" : "middle" }, svg, shortDate(n, year)));
+  const ticks = dateTicks(x0, x1, W - L - R);
+  ticks.forEach(([n, text]) => {
+    el("line", { x1: X(n), x2: X(n), y1: H - B, y2: H - B + 4, class: "grid" }, svg);
+    el("text", { x: X(n), y: H - B + 18, class: "tick", "text-anchor": "middle" }, svg, text);
+  });
+  if (long) {
+    const year = x1 - x0 > 366;
+    el("text", { x: L, y: H - 5, class: "tick ends-date" }, svg, `${finish ? "Start " : ""}${shortDate(x0, year)}`);
+    el("text", { x: W - R, y: H - 5, class: "tick ends-date", "text-anchor": "end" }, svg, `${finish && finish === x1 ? "Goal " : ""}${shortDate(x1, year)}`);
+  }
   if (showGoal) {
     el("line", { x1: L, x2: W - R, y1: Y(goal), y2: Y(goal), class: "goal" }, svg);
     el("text", { x: L + 4, y: Y(goal) - 6, class: "goal-label" }, svg, `Goal ${goal}`);
   }
-  const r = pts.length > 120 ? 1.75 : pts.length > 45 ? 2.5 : 4;
+  const r = Math.max(1.75, Math.min(4, X(x0 + 1) - X(x0)));
   for (const p of pts) el("circle", { cx: X(p.n), cy: Y(p.lb), r, class: "dot" }, svg);
   const path = (ps) => ps.map(([n, v], i) => `${i ? "L" : "M"}${X(n).toFixed(1)} ${Y(v).toFixed(1)}`).join("");
   if (pacePts.length) el("path", { d: path(pacePts), class: "pace" }, svg);

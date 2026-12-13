@@ -106,7 +106,13 @@ details ul { padding-left: 16px; }
 .ranges button { background: none; color: var(--muted); padding: 0; }
 .ranges [aria-pressed=true] { background: var(--field); color: var(--ink); }
 .chart { position: relative; min-height: 230px; }
-.chart svg { display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.chart svg { display: block; overflow: visible; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.ends-date { font-weight: 600; }
+/* Hidden but still laid out, so the page keeps its scroll position. */
+.sideways { overflow: hidden; }
+.sideways main, .sideways #tabs { visibility: hidden; }
+#wide { position: fixed; inset: 0; background: var(--card); padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+#wide-chart { height: 100%; min-height: 0; }
 .empty { display: grid; place-items: center; height: 230px; color: var(--muted); text-align: center; }
 .grid { stroke: var(--line); }
 .rule { stroke: var(--muted); }
