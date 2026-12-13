@@ -111,7 +111,7 @@ const fastCards = {
   noplan: () => note("Set your plan", "Choose a target weight and weekly goal to get your pace and fasting goals.", button("Set my plan", "primary", () => show("plan"))),
   nodata: () => note("No fasting goal yet", "Log a weight to see how you\u2019re doing against your pace."),
   reached: () => note("No fast needed", "You\u2019ve reached your target weight."),
-  on: () => note("No fast needed", "You\u2019re on pace. Keep doing what you\u2019re doing."),
+  on: () => note("No fast needed", "You\u2019re on pace. Keep it up!"),
   done: () => note("Fast finished", "You\u2019re set until tomorrow."),
   skipped: (f) => note("Fast skipped", "You\u2019ll get a fresh start tomorrow.", button("Choose a time instead", "quiet flush", () => data.setFast(f.day, null))),
 
