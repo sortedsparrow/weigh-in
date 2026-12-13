@@ -25,7 +25,7 @@ export function saveLog({ id = crypto.randomUUID(), day, time, lb }) {
   commit(); syncSoon();
 }
 export function removeLog(id) { delete state.logs[id]; state.pending[id] = null; commit(); syncSoon(); }
-export function setPlan(change) { state.plan = tidyPlan({ ...state.plan, ...change }); state.planPending = true; commit(); syncSoon(); }
+export function setPlan(change) { state.plan = tidyPlan({ ...state.plan, ...change }, Object.keys(change)[0]); state.planPending = true; commit(); syncSoon(); }
 export const unsynced = () => Object.keys(state.pending).length + (state.planPending ? 1 : 0);
 
 class AuthError extends Error {}

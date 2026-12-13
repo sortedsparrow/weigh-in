@@ -8,7 +8,9 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${two(d.getMonth
 export const localTime = (d = new Date()) => `${two(d.getHours())}:${two(d.getMinutes())}`;
 const round1 = (v) => Math.round(v * 10) / 10;
 
-export const FAST_MAX = 16; // hours; the longest fast the app will ever suggest
+export const FAST_MAX = 20; // hours; the longest fast the app will suggest, leaving at least 4 to eat
+export const STOP_HOURS = [12, 23]; // choices for "stop eating": noon to 11 PM
+export const EAT_HOURS = [6, 14]; // choices for "eat again": 6 AM to 2 PM
 export const WEEKLY_MAX = 2; // lb
 export const newPlan = () => ({ goal: null, weekly: 1, startDay: null, mild: 20, strict: 18, end: 10, over: 2 });
 
@@ -81,11 +83,18 @@ export function fastGoal(entries, plan, now = new Date()) {
   return { ...r, active: hour >= r.start, left: 24 - hour + plan.end };
 }
 
-// Keeps the fasting hours sensible after a change: stricter starts no later, and never over FAST_MAX.
-export function tidyPlan(plan) {
-  const earliest = 24 + plan.end - FAST_MAX;
-  const strict = Math.max(plan.strict, earliest);
-  return { ...plan, strict, mild: Math.max(plan.mild, strict), weekly: Math.min(WEEKLY_MAX, Math.max(0.25, plan.weekly)) };
+// Keeps the fasting hours workable after `changed` was edited: that choice is kept and the others
+// move to fit. The stricter fast starts no later than the other, and none runs over FAST_MAX.
+export function tidyPlan(plan, changed) {
+  let { mild, strict, end } = plan;
+  if (changed === "mild") strict = Math.min(strict, mild);
+  else mild = Math.max(mild, strict);
+  if (changed === "mild" || changed === "strict") end = Math.min(end, strict + FAST_MAX - 24);
+  else {
+    strict = Math.max(strict, 24 + end - FAST_MAX);
+    mild = Math.max(mild, strict);
+  }
+  return { ...plan, mild, strict, end, weekly: Math.min(WEEKLY_MAX, Math.max(0.25, plan.weekly)) };
 }
 
 // Pounds per week from a straight-line fit over the last 28 days. null until there is enough to mean something.

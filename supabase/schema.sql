@@ -18,7 +18,7 @@ create table if not exists public.weight_plan (
   start_day   date,                                                        -- where the pace line begins
   fast_mild   smallint not null default 20 check (fast_mild between 12 and 23),    -- above pace: stop eating
   fast_strict smallint not null default 18 check (fast_strict between 12 and 23),  -- well above: stop eating
-  fast_end    smallint not null default 10 check (fast_end between 4 and 12),      -- eat again
+  fast_end    smallint not null default 10 check (fast_end between 4 and 14),      -- eat again
   over_lb     numeric(3,1) not null default 2 check (over_lb between 0.5 and 10),  -- what counts as well above
   updated_at  timestamptz not null default now()
 );

@@ -80,6 +80,7 @@ summary::-webkit-details-marker { display: none; }
 summary strong { text-align: right; }
 details ul { padding-left: 16px; }
 .setting { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; min-height: 60px; border-top: 1px solid var(--line); }
+#fast-note:not(:empty) { padding: 4px 0 12px; }
 .setting input, .setting select { width: auto; font-weight: 600; }
 .stepper + .setting { margin-top: 12px; }
 .adjust { display: grid; grid-template-columns: 1fr 48px 76px 48px; align-items: center; gap: 6px; min-height: 68px; border-bottom: 1px solid var(--line); }

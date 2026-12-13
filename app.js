@@ -1,5 +1,5 @@
 import * as data from "./data.js";
-import { series, highest, planStart, finishNum, paceOn, fastGoal, weeklyRate, localDay, localTime, dayNum, numDay, FAST_MAX, WEEKLY_MAX } from "./stats.js";
+import { series, highest, planStart, finishNum, paceOn, fastGoal, weeklyRate, localDay, localTime, dayNum, numDay, FAST_MAX, STOP_HOURS, EAT_HOURS, WEEKLY_MAX } from "./stats.js";
 import { fmtDay, fmtTime, fmtHour, fmtLeft } from "./format.js";
 import { drawChart } from "./chart.js";
 
@@ -102,7 +102,7 @@ function renderFast(all, plan) {
   else if (f.kind === "on") c = card("No fast tonight", "You’re on pace. Keep doing what you’re doing.");
   else {
     const hours = 24 - f.start + f.end, range = `${fmtHour(f.start)} to ${fmtHour(f.end)}`;
-    const head = f.active ? `Fasting now, ${fmtLeft(f.left)} left` : `Tonight’s fast, ${hours} hours`;
+    const head = f.active ? `Fasting now, ${fmtLeft(f.left)} left` : `${f.start < 17 ? "Today" : "Tonight"}’s fast, ${hours} hours`;
     c = { cls: `fast${f.kind === "well" ? " well" : ""}`, key: head + range, kids: () => {
       const from = plan.strict - 2, span = 24 + f.end + 2 - from, bar = make("div", { className: "bar" }, make("i")), ends = make("div", { className: "ends", ariaHidden: "true" }, make("span", { textContent: "Stop eating" }), make("span", { textContent: "Eat again" }));
       for (const n of [bar, ends]) { n.style.paddingLeft = `${((f.start - from) / span) * 100}%`; n.style.paddingRight = `${(2 / span) * 100}%`; }
@@ -177,10 +177,9 @@ function renderPlan(pts) {
   $("plan-start").textContent = plan.goal == null || !start ? "" : `Counted from ${fromTop ? "your highest average, " : ""}${one(start.lb)} lb on ${withYear(numDay(start.n))}.`;
   $("restart").hidden = plan.goal == null || !start || start.n === pts.at(-1).n || pts.at(-1).trend <= plan.goal;
 
-  const earliest = 24 + plan.end - FAST_MAX;
-  options($("strict"), span(earliest, 23), fmtHour, plan.strict);
-  options($("mild"), span(plan.strict, 23), fmtHour, plan.mild);
-  options($("end"), span(6, 12), fmtHour, plan.end);
+  options($("strict"), span(...STOP_HOURS), fmtHour, plan.strict);
+  options($("mild"), span(...STOP_HOURS), fmtHour, plan.mild);
+  options($("end"), span(...EAT_HOURS), fmtHour, plan.end);
   options($("over"), [1, 2, 3, 4, 5], (v) => `${v} lb`, plan.over);
 
   const { session } = data.state;
@@ -215,7 +214,14 @@ $("goal-down").onclick = bumpGoal(-1);
 $("goal-up").onclick = bumpGoal(1);
 $("weekly-down").onclick = () => data.setPlan({ weekly: data.state.plan.weekly - 0.25 });
 $("weekly-up").onclick = () => data.setPlan({ weekly: data.state.plan.weekly + 0.25 });
-for (const k of ["mild", "strict", "end", "over"]) $(k).onchange = () => data.setPlan({ [k]: Number($(k).value) });
+for (const k of ["mild", "strict", "end", "over"]) $(k).onchange = () => {
+  const before = data.state.plan;
+  data.setPlan({ [k]: Number($(k).value) });
+  const after = data.state.plan, names = { mild: "Above pace", strict: "Well above", end: "Eat again" };
+  // Say so when a choice moved one of the other times.
+  const moved = Object.keys(names).filter((n) => n !== k && after[n] !== before[n]).map((n) => `${names[n]} moved to ${fmtHour(after[n])}`);
+  $("fast-note").textContent = moved.length ? `${moved.join(" and ")} to fit. Fasts can be up to ${FAST_MAX} hours.` : "";
+};
 $("restart").onclick = () => {
   const last = series(data.entries()).at(-1);
   if (confirm(`Start your pace again from ${one(last.trend)} lb? Your weigh-ins and highest average stay the same.`)) data.setPlan({ startDay: last.day });

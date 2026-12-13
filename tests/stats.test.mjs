@@ -54,9 +54,27 @@ test("the fast carries through the next morning, then ends", () => {
   f = fastGoal([...now(199)], plan(), at(next, "10:00")); assert.equal(f.active, false);
 });
 test("first weigh-in after 6 PM still counts", () => assert.equal(fastGoal(now(199, "19:00"), plan(), at(D, "19:30")).kind === "nodata", false));
-test("fasts never pass 16 hours", () => {
-  const p = tidyPlan(plan({ end: 12, strict: 16, mild: 18, weekly: 9 }));
-  assert.deepEqual([p.strict, p.mild, p.weekly], [20, 20, 2]);
+test("every choice of times is kept, ordered, and within 20 hours", () => {
+  const stops = Array.from({ length: 12 }, (_, i) => 12 + i), eats = Array.from({ length: 9 }, (_, i) => 6 + i);
+  let n = 0;
+  for (const mild of stops) for (const strict of stops) for (const end of eats) {
+    if (strict > mild || 24 - strict + end > 20) continue;
+    for (const [k, vals] of [["mild", stops], ["strict", stops], ["end", eats]]) for (const v of vals) {
+      const p = tidyPlan(plan({ mild, strict, end, [k]: v }), k); n++;
+      assert.equal(p[k], v);
+      assert.ok(p.strict <= p.mild && 24 - p.strict + p.end <= 20, JSON.stringify(p));
+      assert.ok(stops.includes(p.mild) && stops.includes(p.strict) && eats.includes(p.end), JSON.stringify(p));
+    }
+  }
+  assert.ok(n > 1000);
+  assert.equal(tidyPlan(plan({ weekly: 9 }), "weekly").weekly, 2);
+});
+test("noon stop and 2 PM start", () => {
+  const next = numDay(dayNum(D) + 1), noon = tidyPlan(plan({ strict: 12 }), "strict"); assert.equal(noon.end, 8);
+  let f = fastGoal(now(203), noon, at(D, "12:30")); assert.deepEqual([f.start, f.end, f.active, f.left], [12, 8, true, 19.5]);
+  const two = tidyPlan(plan({ end: 14 }), "end"); assert.equal(two.strict, 18);
+  f = fastGoal(now(203), two, at(next, "13:00")); assert.deepEqual([f.active, f.left], [true, 1]);
+  assert.equal(fastGoal(now(203), two, at(next, "14:00")).active, false);
 });
 test("weekly rate", () => {
   const es = Array.from({ length: 28 }, (_, i) => e(back(27 - i), "07:00", 200 - i / 7));
