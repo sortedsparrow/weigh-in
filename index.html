@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Weigh-in</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Weigh-in">
+<meta name="theme-color" content="#f2f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111513" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <button id="notice" class="notice" hidden></button>
+
+  <section id="view-today" class="view">
+    <header>
+      <h1 class="label">7-day average</h1>
+      <p class="hero"><span id="hero">--</span> <small>lb</small></p>
+      <p id="hero-sub" class="strong"></p>
+    </header>
+
+    <section id="fast" aria-live="polite"></section>
+
+    <form id="log" class="card stack" novalidate>
+      <div class="row"><h2>Log weight</h2><button type="button" id="other-time" class="quiet">Other time</button></div>
+      <div class="stepper" id="log-step"></div>
+      <p id="log-error" class="error" role="alert"></p>
+      <button id="save" class="primary">Save now</button>
+    </form>
+
+    <section class="card list" id="today-card">
+      <div class="row base"><h2>Today</h2><span id="day-average" class="muted"></span></div>
+      <ul id="today-list"></ul>
+    </section>
+  </section>
+
+  <section id="view-progress" class="view" hidden>
+    <h1>Progress</h1>
+    <section class="card">
+      <div id="ranges" class="ranges" role="group" aria-label="Chart period">
+        <button data-days="30">1M</button><button data-days="90">3M</button><button data-days="365">1Y</button><button data-days="0">All</button>
+      </div>
+      <div id="chart" class="chart"></div>
+      <p class="legend" id="legend"><span><i class="k-dot"></i>Daily weight</span><span><i class="k-line"></i>7-day average</span><span id="k-pace"><i class="k-pace"></i>Target pace</span></p>
+    </section>
+    <dl class="stats" id="stats"></dl>
+    <section class="card list" id="history-card">
+      <h2>History</h2>
+      <div id="history"></div>
+      <button id="more" class="quiet" hidden>Show all</button>
+    </section>
+  </section>
+
+  <section id="view-plan" class="view" hidden>
+    <h1>Your plan</h1>
+    <section class="card">
+      <div class="adjust"><label for="goal">Target weight (lb)</label>
+        <button id="goal-down" aria-label="Lower target weight">&minus;</button><input id="goal" inputmode="decimal" autocomplete="off" placeholder="Set"><button id="goal-up" aria-label="Raise target weight">+</button></div>
+      <div class="adjust"><span id="weekly-label">Lose per week (lb)</span>
+        <button id="weekly-down" aria-label="Lose less per week">&minus;</button><output id="weekly" aria-labelledby="weekly-label"></output><button id="weekly-up" aria-label="Lose more per week">+</button></div>
+      <p id="goal-error" class="error" role="alert"></p>
+      <p id="plan-finish" class="strong" aria-live="polite"></p>
+      <p id="plan-start" class="small muted"></p>
+      <button id="restart" class="quiet flush" hidden>Restart pace from my current average</button>
+    </section>
+    <section class="card list">
+      <h2>Fasting goals</h2>
+      <div class="setting"><label for="mild">Above pace, stop eating at</label><select id="mild"></select></div>
+      <div class="setting"><label for="strict">Well above, stop eating at</label><select id="strict"></select></div>
+      <div class="setting"><label for="end">Eat again at</label><select id="end"></select></div>
+      <div class="setting"><label for="over">Well above means over by</label><select id="over"></select></div>
+    </section>
+    <p class="small muted pad">If you have a health condition or take medicine, especially for diabetes, check with your doctor before fasting.</p>
+
+    <section class="card stack" id="backup">
+      <h2>Backup</h2>
+      <p id="no-db">No database is connected yet, so weigh-ins are saved on this device only.</p>
+      <form id="signin" class="stack">
+        <p>Sign in to back up your weigh-ins.</p>
+        <label for="email">Email</label><input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+        <p id="signin-error" class="error" role="alert"></p>
+        <button class="primary">Sign in</button>
+      </form>
+      <div id="account"><p id="account-text"></p><button id="signout" class="quiet danger flush">Sign out</button></div>
+      <button id="export">Export as CSV</button>
+    </section>
+  </section>
+
+  <form id="view-edit" class="view" hidden novalidate>
+    <div class="row"><h1 id="edit-title">Edit weigh-in</h1><button type="button" id="edit-cancel" class="quiet">Cancel</button></div>
+    <section class="card list">
+      <div class="stepper" id="edit-step"></div>
+      <div class="setting"><label for="edit-day">Day</label><input id="edit-day" type="date" required></div>
+      <div class="setting"><label for="edit-time">Time</label><input id="edit-time" type="time" required></div>
+    </section>
+    <p id="edit-error" class="error" role="alert"></p>
+    <button class="primary" id="edit-save">Save changes</button>
+    <button type="button" id="edit-delete" class="quiet danger">Delete weigh-in</button>
+  </form>
+</main>
+
+<nav id="tabs" aria-label="Main">
+  <button data-view="today"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Today</button>
+  <button data-view="progress"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7c5 0 6 8 16 10"/></svg>Progress</button>
+  <button data-view="plan"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg>Plan</button>
+</nav>
+<script type="module" src="app.js"></script>
+</body>
+</html>
