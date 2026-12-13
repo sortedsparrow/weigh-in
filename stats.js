@@ -8,11 +8,11 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${two(d.getMonth
 export const localTime = (d = new Date()) => `${two(d.getHours())}:${two(d.getMinutes())}`;
 const round1 = (v) => Math.round(v * 10) / 10;
 
-export const FAST_MAX = 20; // hours; the longest fast the app will suggest, leaving at least 4 to eat
-export const STOP_HOURS = [12, 23]; // choices for "stop eating": noon to 11 PM
-export const EAT_HOURS = [6, 14]; // choices for "eat again": 6 AM to 2 PM
+export const FAST_HOURS = [8, 20]; // shortest and longest fast you can choose on the Plan screen
+const PICK_AHEAD = 6; // hours; how far ahead a fast can start
+const MEAL_GAP = 4; // hours of normal eating between one fast and the next
 export const WEEKLY_MAX = 2; // lb
-export const newPlan = () => ({ goal: null, weekly: 1, startDay: null, mild: 20, strict: 18, end: 10, over: 2 });
+export const newPlan = () => ({ goal: null, weekly: 1, startDay: null, short: 14, long: 16, over: 2 });
 
 // One point per day, oldest first. lb = that day's average.
 // trend = the 7-day average: the mean of the daily averages in the 7 days ending that day.
@@ -60,41 +60,49 @@ export function paceOn(entries, plan, n) {
   return { kind, target, diff };
 }
 
-const fasts = (k) => k === "over" || k === "well";
+const HOUR = 3600000;
+// A fast belongs to the evening it was chosen for, so the day turns over at 4 AM, not midnight.
+export const fastDay = (now = new Date()) => localDay(new Date(now - 4 * HOUR));
 
-// Tonight's fasting goal. It locks at the earlier start time, so an evening weigh-in
-// can't hand you a fast that should already have begun.
-export function fastGoal(entries, plan, now = new Date()) {
-  const today = dayNum(localDay(now)), hour = now.getHours() + now.getMinutes() / 60;
-  const locked = (n) => {
-    const day = numDay(n), cut = `${two(plan.strict)}:00`;
-    return paceOn(entries.filter((e) => e.day < day || (e.day === day && e.time < cut)), plan, n);
-  };
-  const result = (s) => ({ ...s, start: s.kind === "well" ? plan.strict : plan.mild, end: plan.end });
+// Start times on offer: now, then each half hour for the next 6 hours.
+export function startOptions(fasts, now = new Date()) {
+  const ended = Object.values(fasts).filter((f) => !f.skipped).map((f) => Date.parse(f.end));
+  const first = Math.max(Math.floor(now / 60000) * 60000, ...ended.map((e) => e + MEAL_GAP * HOUR));
+  const out = [new Date(first)], slot = new Date(first);
+  slot.setMinutes(slot.getMinutes() < 30 ? 30 : 60, 0, 0);
+  for (; slot - now <= PICK_AHEAD * HOUR; slot.setMinutes(slot.getMinutes() + 30)) if (slot - first >= 10 * 60000) out.push(new Date(slot));
+  return out;
+}
+export const makeFast = (start, hours) => ({ start: start.toISOString(), end: new Date(+start + hours * HOUR).toISOString(), skipped: false });
 
-  if (hour < plan.end) {
-    const last = locked(today - 1);
-    if (fasts(last.kind)) return { ...result(last), active: true, left: plan.end - hour };
+// What the Today screen should show about fasting. fasts: { day: {start, end, skipped} }.
+// state: active | scheduled | done | skipped | offer, or the pace kind when no fast is needed.
+export function fastState(entries, plan, fasts, now = new Date()) {
+  const current = Object.entries(fasts).find(([, f]) => !f.skipped && Date.parse(f.end) > now);
+  if (current) {
+    const [day, f] = current, start = new Date(f.start);
+    return { state: start > now ? "scheduled" : "active", day, start, end: new Date(f.end) };
   }
-  let s = hour >= plan.strict ? locked(today) : paceOn(entries, plan, today);
-  if (s.kind === "nodata") s = paceOn(entries, plan, today);
-  if (!fasts(s.kind)) return { ...s, active: false };
-  const r = result(s);
-  return { ...r, active: hour >= r.start, left: 24 - hour + plan.end };
+  const day = fastDay(now), mine = fasts[day];
+  if (mine && !mine.skipped) return { state: "done", day };
+  const { kind } = paceOn(entries, plan, dayNum(localDay(now)));
+  if (kind !== "over" && kind !== "well") return { state: kind, day };
+  if (mine) return { state: "skipped", day };
+  return { state: "offer", day, well: kind === "well", hours: kind === "well" ? plan.long : plan.short };
 }
 
-// Keeps the fasting hours workable after `changed` was edited: that choice is kept and the others
-// move to fit. The stricter fast starts no later than the other, and none runs over FAST_MAX.
+// Keeps the lengths in range and the longer fast at least as long as the shorter one.
+// `changed` is the setting just edited; it is kept and the other moves.
 export function tidyPlan(plan, changed) {
-  let { mild, strict, end } = plan;
-  if (changed === "mild") strict = Math.min(strict, mild);
-  else mild = Math.max(mild, strict);
-  if (changed === "mild" || changed === "strict") end = Math.min(end, strict + FAST_MAX - 24);
-  else {
-    strict = Math.max(strict, 24 + end - FAST_MAX);
-    mild = Math.max(mild, strict);
-  }
-  return { ...plan, mild, strict, end, weekly: Math.min(WEEKLY_MAX, Math.max(0.25, plan.weekly)) };
+  const fit = (h) => Math.min(FAST_HOURS[1], Math.max(FAST_HOURS[0], h));
+  let short = fit(plan.short), long = fit(plan.long);
+  if (changed === "long") short = Math.min(short, long); else long = Math.max(long, short);
+  return { ...plan, short, long, weekly: Math.min(WEEKLY_MAX, Math.max(0.25, plan.weekly)) };
+}
+
+// Earlier versions saved clock times (stop eating, eat again). Turn those into lengths.
+export function upgradePlan({ mild, strict, end, ...plan }) {
+  return mild == null ? plan : tidyPlan({ ...plan, short: 24 - mild + end, long: 24 - strict + end });
 }
 
 // Pounds per week from a straight-line fit over the last 28 days. null until there is enough to mean something.

@@ -1,6 +1,6 @@
 import * as data from "./data.js";
-import { series, highest, planStart, finishNum, paceOn, fastGoal, weeklyRate, localDay, localTime, dayNum, numDay, FAST_MAX, STOP_HOURS, EAT_HOURS, WEEKLY_MAX } from "./stats.js";
-import { fmtDay, fmtTime, fmtHour, fmtLeft } from "./format.js";
+import { series, highest, planStart, finishNum, paceOn, fastState, startOptions, makeFast, weeklyRate, localDay, localTime, dayNum, numDay, FAST_HOURS, WEEKLY_MAX } from "./stats.js";
+import { fmtDay, fmtTime, fmtClock, fmtLeft } from "./format.js";
 import { drawChart } from "./chart.js";
 
 const $ = (id) => document.getElementById(id);
@@ -91,29 +91,71 @@ function renderToday(all, pts) {
   if (!logLb.value && document.activeElement !== logLb && all[0]) logLb.value = one(all[0].lb);
 }
 
-let fastText = "";
+const LIGHT = "Very light eating: healthy protein and fat only.";
+let fastKey = "", tick = () => {}; // tick refreshes the card's times without rebuilding it
 function renderFast(all, plan) {
-  const now = new Date(), f = fastGoal(all, plan, now), box = $("fast");
-  const card = (title, text, action) => ({ cls: "card", key: title + text, kids: () => [make("h2", { className: "big", textContent: title }), make("p", { className: "muted", textContent: text }), ...(action ? [action()] : [])] });
-  let c;
-  if (f.kind === "noplan") c = card("Set your plan", "Choose a target weight and weekly goal to get your pace and fasting goals.", () => make("button", { className: "primary", textContent: "Set my plan", onclick: () => show("plan") }));
-  else if (f.kind === "nodata") c = card("No fasting goal yet", "Log a weight to see how you’re doing against your pace.");
-  else if (f.kind === "reached") c = card("No fast tonight", "You’ve reached your target weight.");
-  else if (f.kind === "on") c = card("No fast tonight", "You’re on pace. Keep doing what you’re doing.");
-  else {
-    const hours = 24 - f.start + f.end, range = `${fmtHour(f.start)} to ${fmtHour(f.end)}`;
-    const head = f.active ? `Fasting now, ${fmtLeft(f.left)} left` : `${f.start < 17 ? "Today" : "Tonight"}’s fast, ${hours} hours`;
-    c = { cls: `fast${f.kind === "well" ? " well" : ""}`, key: head + range, kids: () => {
-      const from = plan.strict - 2, span = 24 + f.end + 2 - from, bar = make("div", { className: "bar" }, make("i")), ends = make("div", { className: "ends", ariaHidden: "true" }, make("span", { textContent: "Stop eating" }), make("span", { textContent: "Eat again" }));
-      for (const n of [bar, ends]) { n.style.paddingLeft = `${((f.start - from) / span) * 100}%`; n.style.paddingRight = `${(2 / span) * 100}%`; }
-      return [make("h2", { textContent: head }), make("p", { className: "big", textContent: range }), bar, ends];
-    } };
+  const now = new Date(), f = fastState(all, plan, data.state.fasts, now);
+  const key = [f.state, f.day, f.hours, f.well, f.start && +f.start, f.end && +f.end].join();
+  if (key !== fastKey) {
+    fastKey = key;
+    tick = () => {};
+    const box = $("fast"), build = fastCards[f.state];
+    box.className = "card";
+    box.replaceChildren(...build(f, box));
   }
-  if (fastText === c.cls + c.key) return; // unchanged: don't make VoiceOver read it again
-  fastText = c.cls + c.key;
-  box.className = c.cls;
-  box.replaceChildren(...c.kids());
+  tick(now);
 }
+const note = (title, text, ...more) => [make("h2", { className: "big", textContent: title }), make("p", { className: "muted", textContent: text }), ...more];
+const button = (textContent, className, onclick) => make("button", { type: "button", textContent, className, onclick });
+const fastCards = {
+  noplan: () => note("Set your plan", "Choose a target weight and weekly goal to get your pace and fasting goals.", button("Set my plan", "primary", () => show("plan"))),
+  nodata: () => note("No fasting goal yet", "Log a weight to see how you\u2019re doing against your pace."),
+  reached: () => note("No fast needed", "You\u2019ve reached your target weight."),
+  on: () => note("No fast needed", "You\u2019re on pace. Keep doing what you\u2019re doing."),
+  done: () => note("Fast finished", "You\u2019re set until tomorrow."),
+  skipped: (f) => note("Fast skipped", "You\u2019ll get a fresh start tomorrow.", button("Choose a time instead", "quiet flush", () => data.setFast(f.day, null))),
+
+  offer(f, box) {
+    box.className = `fast${f.well ? " well" : ""}`;
+    const range = make("p", { className: "big" }), first = make("span"), last = make("span");
+    const slider = make("input", { type: "range", min: 0, step: 1, value: 0, ariaLabel: "Start time" });
+    const go = button("", "primary", () => data.setFast(f.day, makeFast(picked(), f.hours)));
+    let times = [], chosen = null; // chosen: a start time, or null for the earliest one
+    const picked = () => times[slider.value];
+    const paint = () => {
+      const s = picked(), words = `${fmtClock(s)} to ${fmtClock(new Date(+s + f.hours * 3600000))}`;
+      range.textContent = words;
+      slider.setAttribute("aria-valuetext", words);
+      go.textContent = s - Date.now() < 60000 ? "Start now" : `Start at ${fmtClock(s)}`;
+    };
+    slider.oninput = () => { chosen = Number(slider.value) ? +picked() : null; paint(); };
+    tick = (now) => {
+      times = startOptions(data.state.fasts, now);
+      slider.max = times.length - 1;
+      slider.value = chosen ? Math.max(0, times.findIndex((t) => +t >= chosen)) : 0;
+      first.textContent = times[0] - now < 60000 ? "Now" : fmtClock(times[0]);
+      last.textContent = fmtClock(times.at(-1));
+      paint();
+    };
+    return [make("h2", { textContent: `${f.hours}-hour fast. When do you want to start?` }), range, slider, make("div", { className: "ends", ariaHidden: "true" }, first, last),
+      make("p", { className: "light", textContent: LIGHT }), make("div", { className: "actions" }, go, button("Skip today", "ghost", () => data.setFast(f.day, { skipped: true })))];
+  },
+  scheduled(f, box) {
+    box.className = "fast";
+    const head = make("h2");
+    tick = (now) => { head.textContent = `Your fast starts in ${fmtLeft((f.start - now) / 3600000)}`; };
+    return [head, make("p", { className: "big", textContent: `${fmtClock(f.start)} to ${fmtClock(f.end)}` }), make("p", { className: "light", textContent: LIGHT }),
+      make("div", { className: "actions" }, button("Change or skip", "ghost", () => data.setFast(f.day, null)))];
+  },
+  active(f, box) {
+    box.className = "fast";
+    const head = make("h2"), fill = make("i"), bar = make("div", { className: "bar" }, fill);
+    tick = (now) => { head.textContent = `Fasting, ${fmtLeft((f.end - now) / 3600000)} left`; fill.style.width = `${((now - f.start) / (f.end - f.start)) * 100}%`; };
+    return [head, make("p", { className: "big", textContent: `Until ${fmtClock(f.end)}` }), bar,
+      make("div", { className: "ends" }, make("span", { textContent: `Started ${fmtClock(f.start)}` })), make("p", { className: "light", textContent: LIGHT }),
+      make("div", { className: "actions" }, button("End early", "ghost", () => { if (confirm("End this fast now?")) data.setFast(f.day, { start: f.start.toISOString(), end: new Date().toISOString(), skipped: false }); }))];
+  },
+};
 
 /* ---- Progress ---- */
 let range = Number(localStorage.getItem("weigh-in-range") ?? 90), showAll = false;
@@ -177,9 +219,7 @@ function renderPlan(pts) {
   $("plan-start").textContent = plan.goal == null || !start ? "" : `Counted from ${fromTop ? "your highest average, " : ""}${one(start.lb)} lb on ${withYear(numDay(start.n))}.`;
   $("restart").hidden = plan.goal == null || !start || start.n === pts.at(-1).n || pts.at(-1).trend <= plan.goal;
 
-  options($("strict"), span(...STOP_HOURS), fmtHour, plan.strict);
-  options($("mild"), span(...STOP_HOURS), fmtHour, plan.mild);
-  options($("end"), span(...EAT_HOURS), fmtHour, plan.end);
+  for (const k of ["short", "long"]) options($(k), span(...FAST_HOURS), (v) => `${v} hours`, plan[k]);
   options($("over"), [1, 2, 3, 4, 5], (v) => `${v} lb`, plan.over);
 
   const { session } = data.state;
@@ -214,14 +254,7 @@ $("goal-down").onclick = bumpGoal(-1);
 $("goal-up").onclick = bumpGoal(1);
 $("weekly-down").onclick = () => data.setPlan({ weekly: data.state.plan.weekly - 0.25 });
 $("weekly-up").onclick = () => data.setPlan({ weekly: data.state.plan.weekly + 0.25 });
-for (const k of ["mild", "strict", "end", "over"]) $(k).onchange = () => {
-  const before = data.state.plan;
-  data.setPlan({ [k]: Number($(k).value) });
-  const after = data.state.plan, names = { mild: "Above pace", strict: "Well above", end: "Eat again" };
-  // Say so when a choice moved one of the other times.
-  const moved = Object.keys(names).filter((n) => n !== k && after[n] !== before[n]).map((n) => `${names[n]} moved to ${fmtHour(after[n])}`);
-  $("fast-note").textContent = moved.length ? `${moved.join(" and ")} to fit. Fasts can be up to ${FAST_MAX} hours.` : "";
-};
+for (const k of ["short", "long", "over"]) $(k).onchange = () => data.setPlan({ [k]: Number($(k).value) });
 $("restart").onclick = () => {
   const last = series(data.entries()).at(-1);
   if (confirm(`Start your pace again from ${one(last.trend)} lb? Your weigh-ins and highest average stay the same.`)) data.setPlan({ startDay: last.day });

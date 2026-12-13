@@ -1,7 +1,7 @@
 // Run: node --test tests/stats.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { series, highest, planStart, targetOn, finishNum, paceOn, fastGoal, tidyPlan, weeklyRate, newPlan, dayNum, numDay } from "../stats.js";
+import { series, highest, planStart, targetOn, finishNum, paceOn, fastState, startOptions, makeFast, fastDay, upgradePlan, tidyPlan, weeklyRate, newPlan, dayNum, numDay } from "../stats.js";
 
 const e = (day, time, lb) => ({ day, time, lb });
 const at = (day, time) => new Date(`${day}T${time}:00`);
@@ -31,50 +31,48 @@ test("levels: on, over, exactly 2 over, well above, reached", () => {
     assert.equal(paceOn(now(lb), plan(), dayNum(D)).kind, kind, String(lb));
 });
 test("a new highest average does not reset the pace", () => assert.equal(paceOn(now(210), plan(), dayNum(D)).kind, "well"));
-test("no plan and no recent weigh-in give no fast", () => {
-  assert.equal(fastGoal(now(210), newPlan(), at(D, "12:00")).kind, "noplan");
-  assert.equal(fastGoal([e(back(9), "07:00", 210)], plan(), at(D, "12:00")).kind, "nodata");
-  assert.equal(fastGoal([], plan(), at(D, "12:00")).kind, "nodata");
+const st = (lb, fasts, when, p = plan()) => fastState(now(lb), p, fasts, when);
+const next = numDay(dayNum(D) + 1);
+test("no fast without a plan, recent weigh-in, or when on pace", () => {
+  assert.equal(fastState(now(210), newPlan(), {}, at(D, "12:00")).state, "noplan");
+  assert.equal(fastState([e(back(9), "07:00", 210)], plan(), {}, at(D, "12:00")).state, "nodata");
+  assert.equal(st(197, {}, at(D, "12:00")).state, "on");
 });
-test("fasting hours", () => {
-  let f = fastGoal(now(199), plan(), at(D, "12:00")); assert.deepEqual([f.start, f.end, f.active], [20, 10, false]);
-  f = fastGoal(now(203), plan(), at(D, "12:00")); assert.deepEqual([f.start, f.end, f.active], [18, 10, false]);
-  f = fastGoal(now(199), plan(), at(D, "19:00")); assert.equal(f.active, false);
-  f = fastGoal(now(199), plan(), at(D, "21:00")); assert.equal(f.active, true); assert.equal(f.left, 13);
+test("length depends on how far over", () => {
+  assert.deepEqual([st(199, {}, at(D, "17:00")).state, st(199, {}, at(D, "17:00")).hours], ["offer", 14]);
+  assert.equal(st(203, {}, at(D, "17:00")).hours, 16);
 });
-test("locks at 6 PM", () => {
-  const es = [...now(199), e(D, "19:30", 215)];
-  assert.equal(fastGoal(es, plan(), at(D, "19:45")).kind, "over");
-  assert.equal(paceOn(es, plan(), dayNum(D)).kind, "well");
+test("start times run from now to 6 hours ahead", () => {
+  const o = startOptions({}, at(D, "17:10"));
+  assert.equal(+o[0], +at(D, "17:10")); assert.equal(+o[1], +at(D, "17:30")); assert.equal(+o.at(-1), +at(D, "23:00")); assert.equal(o.length, 13);
+  assert.equal(+startOptions({}, at(D, "17:25"))[1], +at(D, "18:00"), "skips a slot only minutes away");
+  assert.equal(+startOptions({}, at(D, "21:00")).at(-1), +at(next, "03:00"));
 });
-test("the fast carries through the next morning, then ends", () => {
-  const next = numDay(dayNum(D) + 1);
-  let f = fastGoal([...now(199), e(next, "07:00", 180)], plan(), at(next, "08:30"));
-  assert.equal(f.active, true); assert.equal(f.start, 20); assert.equal(f.left, 1.5);
-  f = fastGoal([...now(199)], plan(), at(next, "10:00")); assert.equal(f.active, false);
+test("a chosen fast is scheduled, active, then done, and keeps its length", () => {
+  const f = { [D]: makeFast(at(D, "20:00"), 14) };
+  assert.equal(st(203, f, at(D, "18:00")).state, "scheduled");
+  const a = st(203, f, at(next, "09:00")); assert.equal(a.state, "active"); assert.equal(+a.end, +at(next, "10:00"));
+  assert.equal(st(203, f, at(next, "10:00")).state, "offer", "a new day gets a new offer");
+  assert.equal(st(203, { [D]: makeFast(at(D, "05:00"), 8) }, at(D, "15:00")).state, "done");
 });
-test("first weigh-in after 6 PM still counts", () => assert.equal(fastGoal(now(199, "19:00"), plan(), at(D, "19:30")).kind === "nodata", false));
-test("every choice of times is kept, ordered, and within 20 hours", () => {
-  const stops = Array.from({ length: 12 }, (_, i) => 12 + i), eats = Array.from({ length: 9 }, (_, i) => 6 + i);
-  let n = 0;
-  for (const mild of stops) for (const strict of stops) for (const end of eats) {
-    if (strict > mild || 24 - strict + end > 20) continue;
-    for (const [k, vals] of [["mild", stops], ["strict", stops], ["end", eats]]) for (const v of vals) {
-      const p = tidyPlan(plan({ mild, strict, end, [k]: v }), k); n++;
-      assert.equal(p[k], v);
-      assert.ok(p.strict <= p.mild && 24 - p.strict + p.end <= 20, JSON.stringify(p));
-      assert.ok(stops.includes(p.mild) && stops.includes(p.strict) && eats.includes(p.end), JSON.stringify(p));
-    }
-  }
-  assert.ok(n > 1000);
-  assert.equal(tidyPlan(plan({ weekly: 9 }), "weekly").weekly, 2);
+test("at least 4 hours between fasts", () => {
+  const o = startOptions({ [D]: makeFast(at(D, "20:00"), 14) }, at(next, "10:05"));
+  assert.equal(+o[0], +at(next, "14:00")); assert.ok(o.length > 1);
 });
-test("noon stop and 2 PM start", () => {
-  const next = numDay(dayNum(D) + 1), noon = tidyPlan(plan({ strict: 12 }), "strict"); assert.equal(noon.end, 8);
-  let f = fastGoal(now(203), noon, at(D, "12:30")); assert.deepEqual([f.start, f.end, f.active, f.left], [12, 8, true, 19.5]);
-  const two = tidyPlan(plan({ end: 14 }), "end"); assert.equal(two.strict, 18);
-  f = fastGoal(now(203), two, at(next, "13:00")); assert.deepEqual([f.active, f.left], [true, 1]);
-  assert.equal(fastGoal(now(203), two, at(next, "14:00")).active, false);
+test("skip lasts until 4 AM", () => {
+  const f = { [D]: { skipped: true } };
+  assert.equal(st(203, f, at(D, "22:00")).state, "skipped");
+  assert.equal(st(203, f, at(next, "01:00")).state, "skipped");
+  assert.equal(st(203, f, at(next, "07:00")).state, "offer");
+  assert.equal(fastDay(at(next, "00:30")), D);
+});
+test("lengths stay in order, and old clock times convert", () => {
+  let p = tidyPlan(plan({ short: 18 }), "short"); assert.deepEqual([p.short, p.long], [18, 18]);
+  p = tidyPlan(plan({ long: 10 }), "long"); assert.deepEqual([p.short, p.long], [10, 10]);
+  p = tidyPlan(plan({ short: 2, long: 40, weekly: 9 })); assert.deepEqual([p.short, p.long, p.weekly], [8, 20, 2]);
+  const old = { goal: 180, weekly: 2, startDay: D, mild: 20, strict: 18, end: 10, over: 3 };
+  assert.deepEqual(upgradePlan(old), { goal: 180, weekly: 2, startDay: D, over: 3, short: 14, long: 16 });
+  assert.deepEqual(upgradePlan(newPlan()), newPlan());
 });
 test("weekly rate", () => {
   const es = Array.from({ length: 28 }, (_, i) => e(back(27 - i), "07:00", 200 - i / 7));

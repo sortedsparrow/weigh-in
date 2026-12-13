@@ -62,13 +62,22 @@ input, select { background: var(--field); border: 0; border-radius: 12px; min-he
 ::placeholder { color: var(--muted); opacity: .55; }
 
 .big { font: 700 24px/1.3 var(--round); }
-#fast .primary { margin-top: 12px; }
+#fast.card .primary { margin-top: 12px; }
 .fast { border-radius: 20px; padding: 14px 16px; background: var(--fast); color: #fff; }
 .fast.well { background: var(--fast-well); }
 .fast h2 { font-size: 16px; font-weight: 500; }
 .fast .big { font-size: 32px; line-height: 1.25; }
 .bar { margin-top: 10px; height: 12px; border-radius: 6px; background: rgb(255 255 255 / .25); }
-.bar i { display: block; height: 100%; border-radius: 6px; background: #fff; }
+.bar i { display: block; min-width: 12px; height: 100%; border-radius: 6px; background: #fff; }
+.light { margin-top: 10px; font-size: 15px; }
+.actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 12px; }
+.fast button { min-height: 50px; font-size: 16px; padding: 0 8px; }
+.fast .primary { margin: 0; background: #fff; color: #16201b; }
+.fast .ghost { background: rgb(255 255 255 / .18); color: #fff; }
+.fast :focus-visible { outline-color: #fff; }
+.fast input[type=range] { -webkit-appearance: none; appearance: none; display: block; height: 44px; min-height: 0; padding: 0; margin-top: 2px; background: none; touch-action: pan-y; }
+.fast input::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: rgb(255 255 255 / .35); }
+.fast input::-webkit-slider-thumb { -webkit-appearance: none; width: 32px; height: 32px; margin-top: -12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .3); }
 .ends { display: flex; justify-content: space-between; padding-top: 4px; font-size: 14px; }
 
 .list { padding-bottom: 4px; }
@@ -80,7 +89,6 @@ summary::-webkit-details-marker { display: none; }
 summary strong { text-align: right; }
 details ul { padding-left: 16px; }
 .setting { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; min-height: 60px; border-top: 1px solid var(--line); }
-#fast-note:not(:empty) { padding: 4px 0 12px; }
 .setting input, .setting select { width: auto; font-weight: 600; }
 .stepper + .setting { margin-top: 12px; }
 .adjust { display: grid; grid-template-columns: 1fr 48px 76px 48px; align-items: center; gap: 6px; min-height: 68px; border-bottom: 1px solid var(--line); }

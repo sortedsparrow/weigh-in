@@ -1,15 +1,16 @@
 // Saves on the phone first, then syncs with Supabase when there is a connection.
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
-import { newPlan, tidyPlan } from "./stats.js";
+import { newPlan, tidyPlan, upgradePlan } from "./stats.js";
 
 const KEY = "weigh-in-v2";
 const URL_ = SUPABASE_URL.replace(/\/+$/, "");
 export const configured = Boolean(URL_ && SUPABASE_KEY);
 
+// fasts: { day: {start, end, skipped} }, one per day.
 // logs: { id: {day, time, lb} }. pending: { id: the same, or null when deleted }, waiting to sync.
-const blank = () => ({ logs: {}, plan: newPlan(), pending: {}, planPending: false, session: null, userId: null });
+const blank = () => ({ logs: {}, fasts: {}, plan: newPlan(), pending: {}, pendingFasts: {}, planPending: false, session: null, userId: null });
 export let state = blank();
-try { state = { ...blank(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* start fresh */ }
+try { state = { ...blank(), ...JSON.parse(localStorage.getItem(KEY)) }; state.plan = upgradePlan(state.plan); } catch { /* start fresh */ }
 
 export let status = "idle"; // idle | syncing | offline | error
 let listener = () => {};
@@ -25,8 +26,13 @@ export function saveLog({ id = crypto.randomUUID(), day, time, lb }) {
   commit(); syncSoon();
 }
 export function removeLog(id) { delete state.logs[id]; state.pending[id] = null; commit(); syncSoon(); }
+export function setFast(day, fast) {
+  if (fast) state.fasts[day] = fast; else delete state.fasts[day];
+  state.pendingFasts[day] = fast;
+  commit(); syncSoon();
+}
 export function setPlan(change) { state.plan = tidyPlan({ ...state.plan, ...change }, Object.keys(change)[0]); state.planPending = true; commit(); syncSoon(); }
-export const unsynced = () => Object.keys(state.pending).length + (state.planPending ? 1 : 0);
+export const unsynced = () => Object.keys(state.pending).length + Object.keys(state.pendingFasts).length + (state.planPending ? 1 : 0);
 
 class AuthError extends Error {}
 
@@ -76,8 +82,16 @@ async function rest(path, opts = {}, retried = false) {
 }
 const upsert = (path, body) => rest(path, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(body) });
 
-const planRow = (p) => ({ goal_lb: p.goal, weekly_lb: p.weekly, start_day: p.startDay, fast_mild: p.mild, fast_strict: p.strict, fast_end: p.end, over_lb: p.over });
-const rowPlan = (r) => ({ goal: r.goal_lb == null ? null : Number(r.goal_lb), weekly: Number(r.weekly_lb), startDay: r.start_day, mild: r.fast_mild, strict: r.fast_strict, end: r.fast_end, over: Number(r.over_lb) });
+async function all(path) {
+  const rows = [];
+  for (;;) {
+    const page = await rest(`${path}&limit=1000&offset=${rows.length}`);
+    rows.push(...page);
+    if (page.length < 1000) return rows;
+  }
+}
+const planRow = (p) => ({ goal_lb: p.goal, weekly_lb: p.weekly, start_day: p.startDay, fast_short: p.short, fast_long: p.long, over_lb: p.over });
+const rowPlan = (r) => ({ goal: r.goal_lb == null ? null : Number(r.goal_lb), weekly: Number(r.weekly_lb), startDay: r.start_day, short: r.fast_short, long: r.fast_long, over: Number(r.over_lb) });
 
 let running = false, again = false;
 export async function sync() {
@@ -95,24 +109,28 @@ export async function sync() {
     const dels = Object.keys(sent).filter((id) => !sent[id]);
     if (puts.length) await upsert("weight_logs?on_conflict=user_id,id", puts);
     for (const id of dels) await rest(`weight_logs?id=eq.${id}`, { method: "DELETE" });
+    const sentFasts = { ...state.pendingFasts };
+    const fastRows = Object.entries(sentFasts).filter(([, f]) => f).map(([day, f]) => ({ day, start_at: f.start ?? null, end_at: f.end ?? null, skipped: f.skipped, updated_at }));
+    if (fastRows.length) await upsert("weight_fasts?on_conflict=user_id,day", fastRows);
+    for (const day in sentFasts) if (!sentFasts[day]) await rest(`weight_fasts?day=eq.${day}`, { method: "DELETE" });
     const plan = state.plan;
     if (state.planPending) await upsert("weight_plan?on_conflict=user_id", { ...planRow(plan), updated_at });
     if (state !== owner) return;
     for (const id in sent) if (state.pending[id] === sent[id]) delete state.pending[id];
+    for (const day in sentFasts) if (state.pendingFasts[day] === sentFasts[day]) delete state.pendingFasts[day];
     if (state.plan === plan) state.planPending = false;
     commit();
 
-    const rows = [];
-    for (let off = 0; ; off += 1000) {
-      const page = await rest(`weight_logs?select=id,day,at,lb&order=day,at,id&limit=1000&offset=${off}`);
-      rows.push(...page);
-      if (page.length < 1000) break;
-    }
+    const rows = await all("weight_logs?select=id,day,at,lb&order=day,at,id");
+    const fastList = await all("weight_fasts?select=day,start_at,end_at,skipped&order=day");
     const [row] = await rest("weight_plan?select=*");
     if (state !== owner) return;
     const logs = Object.fromEntries(rows.map((r) => [r.id, { day: r.day, time: r.at.slice(0, 5), lb: Number(r.lb) }]));
     for (const [id, e] of Object.entries(state.pending)) { if (e) logs[id] = e; else delete logs[id]; }
     state.logs = logs;
+    const fasts = Object.fromEntries(fastList.map((r) => [r.day, r.skipped ? { skipped: true } : { start: r.start_at, end: r.end_at, skipped: false }]));
+    for (const [day, f] of Object.entries(state.pendingFasts)) { if (f) fasts[day] = f; else delete fasts[day]; }
+    state.fasts = fasts;
     if (!state.planPending && row) state.plan = rowPlan(row);
     status = "idle";
     commit();
