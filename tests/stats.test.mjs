@@ -89,7 +89,7 @@ test("skip lasts until 4 AM", () => {
 test("lengths stay in order, and old clock times convert", () => {
   let p = tidyPlan(plan({ short: 18 }), "short"); assert.deepEqual([p.short, p.long], [18, 18]);
   p = tidyPlan(plan({ long: 10 }), "long"); assert.deepEqual([p.short, p.long], [10, 10]);
-  p = tidyPlan(plan({ short: 2, long: 40, weekly: 9 })); assert.deepEqual([p.short, p.long, p.weekly], [8, 20, 2]);
+  p = tidyPlan(plan({ short: 2, long: 40, weekly: 9 })); assert.deepEqual([p.short, p.long, p.weekly], [8, 24, 2]);
   const old = { goal: 180, weekly: 2, startDay: D, mild: 20, strict: 18, end: 10, over: 3 };
   assert.deepEqual(upgradePlan(old), { goal: 180, weekly: 2, startDay: D, over: 3, short: 14, long: 16 });
   assert.deepEqual(upgradePlan(newPlan()), newPlan());
@@ -97,4 +97,11 @@ test("lengths stay in order, and old clock times convert", () => {
 test("weekly rate", () => {
   const es = Array.from({ length: 28 }, (_, i) => e(back(27 - i), "07:00", 200 - i / 7));
   assert.ok(Math.abs(weeklyRate(series(es)) + 1) < 1e-9); assert.equal(weeklyRate(series(now(199))), null);
+});
+test("a 24-hour fast runs to the same time next day, then offers the next one after a 4-hour gap", () => {
+  const f = { [D]: makeFast(at(D, "20:00"), 24) }, p = plan({ long: 24 });
+  assert.equal(st(203, {}, at(D, "17:00"), p).hours, 24);
+  assert.equal(st(203, f, at(next, "19:59"), p).state, "active");
+  assert.equal(st(203, f, at(next, "20:00"), p).state, "offer");
+  assert.equal(+startOptions(f, at(next, "20:00"))[0], +at(next, "24:00"));
 });

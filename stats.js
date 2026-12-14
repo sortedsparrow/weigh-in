@@ -8,7 +8,7 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${two(d.getMonth
 export const localTime = (d = new Date()) => `${two(d.getHours())}:${two(d.getMinutes())}`;
 const round1 = (v) => Math.round(v * 10) / 10;
 
-export const FAST_HOURS = [8, 20]; // shortest and longest fast you can choose on the Plan screen
+export const FAST_HOURS = [8, 24]; // shortest and longest fast you can choose on the Plan screen
 const PICK_AHEAD = 6; // hours; how far ahead a fast can always start, even past midnight
 const MEAL_GAP = 4; // hours of normal eating between one fast and the next
 export const WEEKLY_MAX = 2; // lb

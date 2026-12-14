@@ -16,8 +16,8 @@ create table if not exists public.weight_plan (
   goal_lb     numeric(5,1) check (goal_lb between 50 and 1000),
   weekly_lb   numeric(4,2) not null default 1 check (weekly_lb between 0.25 and 2),
   start_day   date,                                                        -- where the pace line begins
-  fast_short  smallint not null default 14 check (fast_short between 8 and 20),  -- hours, when above pace
-  fast_long   smallint not null default 16 check (fast_long between 8 and 20),   -- hours, when well above
+  fast_short  smallint not null default 14 check (fast_short between 8 and 24),  -- hours, when above pace
+  fast_long   smallint not null default 16 check (fast_long between 8 and 24),   -- hours, when well above
   over_lb     numeric(3,1) not null default 2 check (over_lb between 0.5 and 10),  -- what counts as well above
   updated_at  timestamptz not null default now()
 );
