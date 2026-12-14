@@ -107,6 +107,7 @@ function renderFast(all, plan) {
 }
 const note = (title, text, ...more) => [make("h2", { className: "big", textContent: title }), make("p", { className: "muted", textContent: text }), ...more];
 const button = (textContent, className, onclick) => make("button", { type: "button", textContent, className, onclick });
+let pick = {}; // { day, start }: the start time last chosen, so the slider reopens there. No start means the earliest one.
 const fastCards = {
   noplan: () => note("Set your plan", "Choose a target weight and weekly goal to get your pace and fasting goals.", button("Set my plan", "primary", () => show("plan"))),
   nodata: () => note("No fasting goal yet", "Log a weight to see how you\u2019re doing against your pace."),
@@ -120,7 +121,8 @@ const fastCards = {
     const range = make("p", { className: "big" }), first = make("span"), last = make("span");
     const slider = make("input", { type: "range", min: 0, step: 1, value: 0, ariaLabel: "Start time" });
     const go = button("", "primary", () => data.setFast(f.day, makeFast(picked(), f.hours)));
-    let times = [], chosen = null; // chosen: a start time, or null for the earliest one
+    let times = [];
+    if (pick.day !== f.day) pick = { day: f.day };
     const picked = () => times[slider.value];
     const paint = () => {
       const s = picked(), words = `${fmtClock(s)} to ${fmtClock(new Date(+s + f.hours * 3600000))}`;
@@ -128,11 +130,11 @@ const fastCards = {
       slider.setAttribute("aria-valuetext", words);
       go.textContent = s - Date.now() < 60000 ? "Start now" : `Start at ${fmtClock(s)}`;
     };
-    slider.oninput = () => { chosen = Number(slider.value) ? +picked() : null; paint(); };
+    slider.oninput = () => { pick.start = Number(slider.value) ? +picked() : null; paint(); };
     tick = (now) => {
       times = startOptions(data.state.fasts, now);
       slider.max = times.length - 1;
-      slider.value = chosen ? Math.max(0, times.findIndex((t) => +t >= chosen)) : 0;
+      slider.value = pick.start ? Math.max(0, times.findIndex((t) => +t >= pick.start)) : 0;
       first.textContent = times[0] - now < 60000 ? "Now" : fmtClock(times[0]);
       last.textContent = fmtClock(times.at(-1));
       paint();
@@ -145,7 +147,7 @@ const fastCards = {
     const head = make("h2");
     tick = (now) => { head.textContent = `Your fast starts in ${fmtLeft((f.start - now) / 3600000)}`; };
     return [head, make("p", { className: "big", textContent: `${fmtClock(f.start)} to ${fmtClock(f.end)}` }), make("p", { className: "light", textContent: LIGHT }),
-      make("div", { className: "actions" }, button("Change or skip", "ghost", () => data.setFast(f.day, null)))];
+      make("div", { className: "actions" }, button("Change or skip", "ghost", () => { pick = { day: f.day, start: +f.start }; data.setFast(f.day, null); }))];
   },
   active(f, box) {
     box.className = "fast";
