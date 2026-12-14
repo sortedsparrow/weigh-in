@@ -9,7 +9,7 @@ export const localTime = (d = new Date()) => `${two(d.getHours())}:${two(d.getMi
 const round1 = (v) => Math.round(v * 10) / 10;
 
 export const FAST_HOURS = [8, 20]; // shortest and longest fast you can choose on the Plan screen
-const PICK_AHEAD = 6; // hours; how far ahead a fast can start
+const PICK_AHEAD = 6; // hours; how far ahead a fast can always start, even past midnight
 const MEAL_GAP = 4; // hours of normal eating between one fast and the next
 export const WEEKLY_MAX = 2; // lb
 export const newPlan = () => ({ goal: null, weekly: 1, startDay: null, short: 14, long: 16, over: 2 });
@@ -73,13 +73,14 @@ const HOUR = 3600000;
 // A fast belongs to the evening it was chosen for, so the day turns over at 4 AM, not midnight.
 export const fastDay = (now = new Date()) => localDay(new Date(now - 4 * HOUR));
 
-// Start times on offer: now, then each half hour for the next 6 hours.
+// Start times on offer: now, then each half hour until midnight, or for the next 6 hours if that is later.
 export function startOptions(fasts, now = new Date()) {
   const ended = Object.values(fasts).filter((f) => !f.skipped).map((f) => Date.parse(f.end));
   const first = Math.max(Math.floor(now / 60000) * 60000, ...ended.map((e) => e + MEAL_GAP * HOUR));
   const out = [new Date(first)], slot = new Date(first);
   slot.setMinutes(slot.getMinutes() < 30 ? 30 : 60, 0, 0);
-  for (; slot - now <= PICK_AHEAD * HOUR; slot.setMinutes(slot.getMinutes() + 30)) if (slot - first >= 10 * 60000) out.push(new Date(slot));
+  const midnight = new Date(`${fastDay(now)}T24:00:00`), until = Math.max(midnight, +now + PICK_AHEAD * HOUR);
+  for (; slot <= until; slot.setMinutes(slot.getMinutes() + 30)) if (slot - first >= 10 * 60000) out.push(new Date(slot));
   return out;
 }
 export const makeFast = (start, hours) => ({ start: start.toISOString(), end: new Date(+start + hours * HOUR).toISOString(), skipped: false });

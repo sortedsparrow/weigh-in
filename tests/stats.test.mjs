@@ -60,9 +60,11 @@ test("length depends on how far over", () => {
   assert.deepEqual([st(199, {}, at(D, "17:00")).state, st(199, {}, at(D, "17:00")).hours], ["offer", 14]);
   assert.equal(st(203, {}, at(D, "17:00")).hours, 16);
 });
-test("start times run from now to 6 hours ahead", () => {
+test("start times run from now to midnight, or 6 hours ahead if later", () => {
   const o = startOptions({}, at(D, "17:10"));
-  assert.equal(+o[0], +at(D, "17:10")); assert.equal(+o[1], +at(D, "17:30")); assert.equal(+o.at(-1), +at(D, "23:00")); assert.equal(o.length, 13);
+  assert.equal(+o[0], +at(D, "17:10")); assert.equal(+o[1], +at(D, "17:30")); assert.equal(+o.at(-1), +at(next, "00:00")); assert.equal(o.length, 15);
+  assert.equal(+startOptions({}, at(D, "07:00")).at(-1), +at(next, "00:00"));
+  assert.equal(+startOptions({}, at(next, "01:00")).at(-1), +at(next, "07:00"), "after midnight");
   assert.equal(+startOptions({}, at(D, "17:25"))[1], +at(D, "18:00"), "skips a slot only minutes away");
   assert.equal(+startOptions({}, at(D, "21:00")).at(-1), +at(next, "03:00"));
 });
