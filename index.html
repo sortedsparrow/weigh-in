@@ -26,6 +26,7 @@
       <h1 class="label">7-day average</h1>
       <p class="hero"><span id="hero">--</span> <small>lb</small></p>
       <p id="hero-sub" class="strong"></p>
+      <p id="hero-range" class="strong"></p>
     </header>
 
     <section id="fast"></section>
@@ -109,6 +110,14 @@
 </main>
 
 <div id="wide" hidden><div id="wide-chart" class="chart"></div></div>
+
+<dialog id="party" aria-labelledby="party-title" aria-describedby="party-text">
+  <div id="confetti" aria-hidden="true"></div>
+  <p class="hero"><span id="party-lb"></span> <small>lb</small></p>
+  <h2 id="party-title">Congrats, you’ve reached a new low!</h2>
+  <p id="party-text"></p>
+  <button id="party-close" class="primary">Keep it up</button>
+</dialog>
 
 <nav id="tabs" aria-label="Main">
   <button data-view="today"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Today</button>

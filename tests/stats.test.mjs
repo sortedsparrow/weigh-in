@@ -1,7 +1,7 @@
 // Run: node --test tests/stats.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { series, highest, planStart, scheduledOn, targetAverage, finishNum, paceOn, fastState, startOptions, makeFast, fastDay, upgradePlan, tidyPlan, weeklyRate, newPlan, dayNum, numDay } from "../stats.js";
+import { series, highest, range30, planStart, scheduledOn, targetAverage, finishNum, paceOn, fastState, startOptions, makeFast, fastDay, upgradePlan, tidyPlan, weeklyRate, newPlan, dayNum, numDay } from "../stats.js";
 
 const e = (day, time, lb) => ({ day, time, lb });
 const at = (day, time) => new Date(`${day}T${time}:00`);
@@ -17,6 +17,11 @@ test("several weigh-ins count once per day", () => {
 test("7-day average drops the 8th day", () => {
   const p = series([e(back(7), "07:00", 300), e(back(6), "07:00", 200), e(D, "07:00", 190)]);
   assert.equal(p.at(-1).trend, 195);
+});
+test("30-day range covers today and the 29 days before, single weigh-ins", () => {
+  const n = dayNum(D);
+  assert.equal(range30([e(back(30), "07:00", 150)], n), null);
+  assert.deepEqual(range30([e(back(30), "07:00", 150), e(back(29), "07:00", 222.9), e(D, "07:00", 220.6), e(D, "20:00", 222)], n), { low: 220.6, high: 222.9 });
 });
 test("highest average, pace and finish date", () => {
   const p = series(now(198));

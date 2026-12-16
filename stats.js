@@ -36,6 +36,12 @@ export function series(entries) {
 // Highest 7-day average so far.
 export const highest = (pts) => pts.reduce((a, p) => (!a || p.trend > a.trend ? p : a), null);
 
+// Lowest and highest single weigh-ins in the 30 days ending on day n. null if there are none.
+export function range30(entries, n) {
+  const lbs = entries.filter((e) => dayNum(e.day) > n - 30 && dayNum(e.day) <= n).map((e) => e.lb);
+  return lbs.length ? { low: Math.min(...lbs), high: Math.max(...lbs) } : null;
+}
+
 // Where the pace line begins. Read from the weigh-ins each time, so fixing a typo fixes the pace.
 export function planStart(pts, plan) {
   if (!pts.length) return null;

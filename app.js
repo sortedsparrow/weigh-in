@@ -1,5 +1,5 @@
 import * as data from "./data.js";
-import { series, highest, planStart, finishNum, paceOn, fastState, startOptions, makeFast, weeklyRate, localDay, localTime, dayNum, numDay, FAST_HOURS, WEEKLY_MAX } from "./stats.js";
+import { series, highest, range30, planStart, finishNum, paceOn, fastState, startOptions, makeFast, weeklyRate, localDay, localTime, dayNum, numDay, FAST_HOURS, WEEKLY_MAX } from "./stats.js";
 import { fmtDay, fmtTime, fmtClock, fmtLeft } from "./format.js";
 import { drawChart } from "./chart.js";
 
@@ -57,6 +57,27 @@ function show(next) {
 }
 $("tabs").onclick = (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.view); };
 
+/* ---- New 30-day low ---- */
+// Every new weigh-in is saved through here. Edits are not: fixing a typo is not a new low.
+function addLog(entry) {
+  const n = dayNum(localDay()), before = range30(data.entries(), n);
+  data.saveLog(entry);
+  if (before && entry.lb < before.low && dayNum(entry.day) > n - 30) celebrate(entry.lb, before.low);
+}
+function celebrate(lb, old) {
+  $("party-lb").textContent = one(lb);
+  $("party-text").textContent = `Your lowest weight in the last 30 days, ${one(old - lb)} lb under your previous low of ${one(old)}.`;
+  $("confetti").replaceChildren(...Array.from({ length: 60 }, () => {
+    const bit = make("i"), r = Math.random;
+    bit.style.left = `${r() * 100}%`;
+    bit.style.animationDelay = `${r() * 1.2}s`;
+    bit.style.animationDuration = `${2.2 + r() * 1.8}s`;
+    return bit;
+  }));
+  $("party").showModal();
+}
+$("party-close").onclick = () => $("party").close();
+
 /* ---- Today ---- */
 $("log").onsubmit = (e) => {
   e.preventDefault();
@@ -65,7 +86,7 @@ $("log").onsubmit = (e) => {
   if (lb == null) { logLb.focus(); return; }
   logLb.blur();
   logLb.value = one(lb);
-  data.saveLog({ day: localDay(), time: localTime(), lb });
+  addLog({ day: localDay(), time: localTime(), lb });
   $("save").textContent = "Saved";
   setTimeout(() => { $("save").textContent = "Save now"; }, 1500);
 };
@@ -83,6 +104,9 @@ function renderToday(all, pts) {
     : pace.kind === "reached" ? `You’re at your target of ${plan.goal}`
     : pace.diff > 0 ? `${one(pace.diff)} above your target average of ${t}`
     : pace.diff < 0 ? `${one(-pace.diff)} under your target average of ${t}` : `Right on your target average of ${t}`;
+  const month = range30(all, dayNum(today));
+  $("hero-range").hidden = !month;
+  if (month) $("hero-range").textContent = `Last 30 days: ${one(month.low)} - ${one(month.high)}`;
   renderFast(all, plan);
   const mine = all.filter((e) => e.day === today);
   $("today-card").hidden = !mine.length;
@@ -286,7 +310,8 @@ $("view-edit").onsubmit = (ev) => {
   const error = lb == null ? BAD_LB : !day || !time ? "Choose a day and time." : day + time > localDay() + localTime() ? "That time hasn’t happened yet." : "";
   $("edit-error").textContent = error;
   if (error) return;
-  data.saveLog({ ...(editing && { id: editing.id }), day, time, lb });
+  if (editing) data.saveLog({ id: editing.id, day, time, lb });
+  else addLog({ day, time, lb });
   show(tab);
 };
 $("edit-delete").onclick = () => {
