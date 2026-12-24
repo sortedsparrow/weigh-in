@@ -78,6 +78,7 @@
       <div class="setting"><label for="short">Above pace, fast for</label><select id="short"></select></div>
       <div class="setting"><label for="long">Well above, fast for</label><select id="long"></select></div>
       <div class="setting"><label for="over">Well above means over by</label><select id="over"></select></div>
+      <div class="snacks"><label for="snacks">Light bites, one per line</label><textarea id="snacks" rows="4" autocomplete="off"></textarea></div>
     </section>
     <p class="small muted pad">On a fast, keep food very light: healthy protein and fat only. If you have a health condition or take medicine, especially for diabetes, check with your doctor before fasting.</p>
 
@@ -112,12 +113,14 @@
 <div id="wide" hidden><div id="wide-chart" class="chart"></div></div>
 
 <dialog id="party" aria-labelledby="party-title" aria-describedby="party-text">
-  <div id="confetti" aria-hidden="true"></div>
+  <div id="confetti" class="confetti" aria-hidden="true"></div>
   <p class="hero"><span id="party-lb"></span> <small>lb</small></p>
   <h2 id="party-title">Congrats, you’ve reached a new low!</h2>
   <p id="party-text"></p>
   <button id="party-close" class="primary">Keep it up</button>
 </dialog>
+
+<div id="burst" class="confetti" aria-hidden="true"></div>
 
 <nav id="tabs" aria-label="Main">
   <button data-view="today"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Today</button>

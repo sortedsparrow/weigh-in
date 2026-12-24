@@ -80,6 +80,10 @@ input, select { background: var(--field); border: 0; border-radius: 12px; min-he
 .fast input[type=range] { -webkit-appearance: none; appearance: none; display: block; height: 44px; min-height: 0; padding: 0; margin-top: 2px; background: none; touch-action: pan-y; }
 .fast input::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: rgb(255 255 255 / .35); }
 .fast input::-webkit-slider-thumb { -webkit-appearance: none; width: 32px; height: 32px; margin-top: -12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .3); }
+.fast .say { white-space: normal; font-size: 24px; margin-top: 2px; }
+.fast .cheer { font-weight: 600; margin-bottom: 8px; }
+.fast .bar { margin-top: 14px; }
+.fast .plain { background: none; color: #fff; text-decoration: underline; text-underline-offset: 3px; width: 100%; min-height: 44px; margin-top: 4px; font-weight: 500; }
 .ends { display: flex; justify-content: space-between; padding-top: 4px; font-size: 14px; }
 
 .list { padding-bottom: 4px; }
@@ -91,6 +95,8 @@ summary::-webkit-details-marker { display: none; }
 summary strong { text-align: right; }
 details ul { padding-left: 16px; }
 .setting { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; min-height: 60px; border-top: 1px solid var(--line); }
+.snacks { display: grid; gap: 8px; padding: 16px 0 12px; border-top: 1px solid var(--line); }
+textarea { font: inherit; color: inherit; background: var(--field); border: 0; border-radius: 12px; padding: 10px 12px; width: 100%; resize: none; }
 .setting input, .setting select { width: auto; font-weight: 600; }
 .stepper + .setting { margin-top: 12px; }
 .adjust { display: grid; grid-template-columns: 1fr 48px 76px 48px; align-items: center; gap: 6px; min-height: 68px; border-bottom: 1px solid var(--line); }
@@ -149,9 +155,9 @@ details ul { padding-left: 16px; }
 #party h2 { font: 700 28px/1.25 var(--round); text-wrap: balance; }
 #party .primary { margin-top: 14px; background: #fff; color: #16201b; }
 #party :focus-visible { outline-color: #fff; }
-#party #confetti { position: fixed; inset: 0; max-width: none; overflow: hidden; pointer-events: none; }
-#confetti i { position: absolute; top: -20px; width: 9px; height: 15px; border-radius: 2px; background: #ffd166; animation: fall 3s linear both; }
-#confetti i:nth-child(3n) { background: #fff; }
-#confetti i:nth-child(3n+1) { background: #7fe3bd; }
+#party #confetti, #burst { position: fixed; inset: 0; max-width: none; overflow: hidden; pointer-events: none; }
+.confetti i { position: absolute; top: -20px; width: 9px; height: 15px; border-radius: 2px; background: #ffd166; animation: fall 3s linear both; }
+.confetti i:nth-child(3n) { background: #fff; }
+.confetti i:nth-child(3n+1) { background: #7fe3bd; }
 @keyframes fall { to { transform: translateY(calc(100vh + 40px)) rotate(700deg); } }
-@media (prefers-reduced-motion: reduce) { #confetti { display: none; } }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } }

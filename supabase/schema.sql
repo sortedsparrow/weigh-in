@@ -33,6 +33,10 @@ create table if not exists public.weight_fasts (
   check (skipped or (start_at is not null and end_at >= start_at))
 );
 
+-- Added later, so an existing database gets them too.
+alter table public.weight_plan add column if not exists snacks jsonb;  -- light bites, a list of words
+alter table public.weight_fasts add column if not exists log jsonb;    -- what happened during the fast
+
 -- The app's key is public, so these rules are what keep the data private:
 -- a signed-in user can only touch their own rows, and nobody else can touch any.
 alter table public.weight_logs enable row level security;

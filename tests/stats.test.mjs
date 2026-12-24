@@ -1,7 +1,7 @@
 // Run: node --test tests/stats.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { series, highest, range30, planStart, scheduledOn, targetAverage, finishNum, paceOn, fastState, startOptions, makeFast, fastDay, upgradePlan, tidyPlan, weeklyRate, newPlan, dayNum, numDay } from "../stats.js";
+import { series, highest, range30, planStart, scheduledOn, targetAverage, finishNum, paceOn, fastState, startOptions, makeFast, fastDay, fastStops, fastStep, hungerWins, SNACKS, upgradePlan, tidyPlan, weeklyRate, newPlan, dayNum, numDay } from "../stats.js";
 
 const e = (day, time, lb) => ({ day, time, lb });
 const at = (day, time) => new Date(`${day}T${time}:00`);
@@ -77,8 +77,10 @@ test("a chosen fast is scheduled, active, then done, and keeps its length", () =
   const f = { [D]: makeFast(at(D, "20:00"), 14) };
   assert.equal(st(203, f, at(D, "18:00")).state, "scheduled");
   const a = st(203, f, at(next, "09:00")); assert.equal(a.state, "active"); assert.equal(+a.end, +at(next, "10:00"));
+  assert.equal(st(203, f, at(next, "10:00")).state, "finished");
+  f[D].log = [{ type: "seen" }];
   assert.equal(st(203, f, at(next, "10:00")).state, "offer", "a new day gets a new offer");
-  assert.equal(st(203, { [D]: makeFast(at(D, "05:00"), 8) }, at(D, "15:00")).state, "done");
+  assert.equal(st(203, { [D]: { ...makeFast(at(D, "05:00"), 8), log: [{ type: "seen" }] } }, at(D, "15:00")).state, "done");
 });
 test("at least 4 hours between fasts", () => {
   const o = startOptions({ [D]: makeFast(at(D, "20:00"), 14) }, at(next, "10:05"));
@@ -96,7 +98,7 @@ test("lengths stay in order, and old clock times convert", () => {
   p = tidyPlan(plan({ long: 10 }), "long"); assert.deepEqual([p.short, p.long], [10, 10]);
   p = tidyPlan(plan({ short: 2, long: 40, weekly: 9 })); assert.deepEqual([p.short, p.long, p.weekly], [8, 24, 2]);
   const old = { goal: 180, weekly: 2, startDay: D, mild: 20, strict: 18, end: 10, over: 3 };
-  assert.deepEqual(upgradePlan(old), { goal: 180, weekly: 2, startDay: D, over: 3, short: 14, long: 16 });
+  assert.deepEqual(upgradePlan(old), { goal: 180, weekly: 2, startDay: D, over: 3, short: 14, long: 16, snacks: SNACKS });
   assert.deepEqual(upgradePlan(newPlan()), newPlan());
 });
 test("weekly rate", () => {
@@ -107,6 +109,38 @@ test("a 24-hour fast runs to the same time next day, then offers the next one af
   const f = { [D]: makeFast(at(D, "20:00"), 24) }, p = plan({ long: 24 });
   assert.equal(st(203, {}, at(D, "17:00"), p).hours, 24);
   assert.equal(st(203, f, at(next, "19:59"), p).state, "active");
-  assert.equal(st(203, f, at(next, "20:00"), p).state, "offer");
+  assert.equal(st(203, f, at(next, "20:00"), p).state, "finished");
   assert.equal(+startOptions(f, at(next, "20:00"))[0], +at(next, "24:00"));
+});
+const clock = (d) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+test("stops: short at first, the night as one stretch, none right before the end", () => {
+  const go = (time, hours) => fastStops(at(D, time), new Date(+at(D, time) + hours * 3600000));
+  assert.deepEqual(go("20:00", 14).map((s) => clock(s.at)), ["21:00", "22:00", "7:00"]);
+  assert.deepEqual(go("20:00", 14).map((s) => s.bite), [true, false, true]);
+  assert.deepEqual(go("20:00", 24).map((s) => clock(s.at)), ["21:00", "22:00", "7:00", "10:00", "13:00", "16:00", "19:00"]);
+  assert.deepEqual(go("08:00", 8).map((s) => clock(s.at)), ["9:00", "10:00", "12:00", "15:00"]);
+  assert.deepEqual(go("22:30", 8).map((s) => clock(s.at)), [], "too close to the end");
+  assert.deepEqual(fastStops(at(next, "01:00"), at(next, "15:00")).map((s) => clock(s.at)), ["7:00", "8:00", "10:00", "13:00"]);
+});
+test("hungry: wait 15 minutes, ask again, and drop it if never answered", () => {
+  const f = (...log) => ({ start: at(D, "19:30"), end: at(next, "09:30"), log }), ev = (type, time, day = D) => ({ type, at: at(day, time).toISOString() });
+  const step = (fast, time, day = D) => fastStep(fast, at(day, time)).step;
+  assert.equal(step(f(), "20:00"), "next"); assert.equal(step(f(), "20:30"), "reached");
+  assert.equal(step(f(ev("made", "20:31")), "20:32"), "next");
+  assert.equal(step(f(ev("made", "20:31")), "21:30"), "reached");
+  assert.equal(step(f(ev("hungry", "20:10")), "20:24"), "wait"); assert.equal(step(f(ev("hungry", "20:10")), "20:25"), "still");
+  assert.equal(step(f(ev("hungry", "20:10")), "07:30", next), "reached");
+  assert.equal(step(f(ev("hungry", "20:10"), ev("snack", "20:26")), "20:27"), "snack");
+  assert.equal(step(f(ev("hungry", "20:10"), ev("passed", "20:26")), "20:27"), "next");
+  assert.equal(fastStep(f(ev("made", "07:01", next)), at(next, "08:00")).stop?.at.getHours(), undefined, "last stretch");
+  assert.equal(hungerWins(["hungry", "passed", "hungry", "snack", "light", "hungry", "meal", "hungry"].map((type) => ({ type }))), 3);
+});
+test("a completed fast is celebrated once, before the next offer; a stopped or older one is not", () => {
+  const f = makeFast(at(D, "20:00"), 14), state = (fast) => st(203, { [D]: fast }, at(next, "10:05")).state;
+  assert.equal(state(f), "finished");
+  assert.equal(state({ ...f, log: [{ type: "seen" }] }), "offer"); assert.equal(state({ ...f, log: [{ type: "stopped" }] }), "offer");
+  assert.equal(state({ start: f.start, end: f.end, skipped: false }), "offer", "saved before logs existed");
+});
+test("an emptied list of light bites goes back to the starting one", () => {
+  assert.deepEqual(tidyPlan(plan({ snacks: [" ", ""] })).snacks, SNACKS); assert.deepEqual(tidyPlan(plan({ snacks: [" olives ", ""] })).snacks, ["olives"]);
 });

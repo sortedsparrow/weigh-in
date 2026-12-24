@@ -1,5 +1,5 @@
 import * as data from "./data.js";
-import { series, highest, range30, planStart, finishNum, paceOn, fastState, startOptions, makeFast, weeklyRate, localDay, localTime, dayNum, numDay, FAST_HOURS, WEEKLY_MAX } from "./stats.js";
+import { series, highest, range30, planStart, finishNum, paceOn, fastState, fastStep, hungerWins, startOptions, makeFast, weeklyRate, localDay, localTime, dayNum, numDay, FAST_HOURS, WEEKLY_MAX } from "./stats.js";
 import { fmtDay, fmtTime, fmtClock, fmtLeft } from "./format.js";
 import { drawChart } from "./chart.js";
 
@@ -67,14 +67,17 @@ function addLog(entry) {
 function celebrate(lb, old) {
   $("party-lb").textContent = one(lb);
   $("party-text").textContent = `Your lowest weight in the last 30 days, ${one(old - lb)} lb under your previous low of ${one(old)}.`;
-  $("confetti").replaceChildren(...Array.from({ length: 60 }, () => {
+  burst($("confetti"), 60);
+  $("party").showModal();
+}
+function burst(box, count) {
+  box.replaceChildren(...Array.from({ length: count }, () => {
     const bit = make("i"), r = Math.random;
     bit.style.left = `${r() * 100}%`;
     bit.style.animationDelay = `${r() * 1.2}s`;
     bit.style.animationDuration = `${2.2 + r() * 1.8}s`;
     return bit;
   }));
-  $("party").showModal();
 }
 $("party-close").onclick = () => $("party").close();
 
@@ -116,16 +119,19 @@ function renderToday(all, pts) {
 }
 
 const LIGHT = "Very light eating: healthy protein and fat only.";
+let asking = false; // "What did you eat?" is open
 let fastKey = "", tick = () => {}; // tick refreshes the card's times without rebuilding it
 function renderFast(all, plan) {
   const now = new Date(), f = fastState(all, plan, data.state.fasts, now);
-  const key = [f.state, f.day, f.hours, f.well, f.start && +f.start, f.end && +f.end].join();
+  if (f.state !== "active") asking = false;
+  const s = f.state === "active" && fastStep(f, now), last = f.log?.at(-1);
+  const key = [asking, s && s.step, s?.stop && +s.stop.at, f.log?.length, last && now - Date.parse(last.at) < 120000, f.early, plan.snacks.join(), f.state, f.day, f.hours, f.well, f.start && +f.start, f.end && +f.end].join();
   if (key !== fastKey) {
     fastKey = key;
     tick = () => {};
     const box = $("fast"), build = fastCards[f.state];
     box.className = "card";
-    box.replaceChildren(...build(f, box));
+    box.replaceChildren(...build(f, box, now));
   }
   tick(now);
 }
@@ -137,7 +143,7 @@ const fastCards = {
   nodata: () => note("No fasting goal yet", "Log a weight to see how you\u2019re doing against your pace."),
   reached: () => note("No fast needed", "You\u2019ve reached your target weight."),
   on: () => note("No fast needed", "You\u2019re on pace. Keep it up!"),
-  done: () => note("Fast finished", "You\u2019re set until tomorrow."),
+  done: (f) => note(f.early ? "Fast ended early" : "Fast finished", "You\u2019re set until tomorrow."),
   skipped: (f) => note("Fast skipped", "You\u2019ll get a fresh start tomorrow.", button("Choose a time instead", "quiet flush", () => data.setFast(f.day, null))),
 
   offer(f, box) {
@@ -173,15 +179,62 @@ const fastCards = {
     return [head, make("p", { className: "big", textContent: `${fmtClock(f.start)} to ${fmtClock(f.end)}` }), make("p", { className: "light", textContent: LIGHT }),
       make("div", { className: "actions" }, button("Change or skip", "ghost", () => { pick = { day: f.day, start: +f.start }; data.setFast(f.day, null); }))];
   },
-  active(f, box) {
+  active(f, box, now) {
     box.className = "fast";
-    const head = make("h2"), fill = make("i"), bar = make("div", { className: "bar" }, fill);
-    tick = (now) => { head.textContent = `Fasting, ${fmtLeft((f.end - now) / 3600000)} left`; fill.style.width = `${((now - f.start) / (f.end - f.start)) * 100}%`; };
-    return [head, make("p", { className: "big", textContent: `Until ${fmtClock(f.end)}` }), bar,
-      make("div", { className: "ends" }, make("span", { textContent: `Started ${fmtClock(f.start)}` })), make("p", { className: "light", textContent: LIGHT }),
-      make("div", { className: "actions" }, button("End early", "ghost", () => { if (confirm("End this fast now?")) data.setFast(f.day, { start: f.start.toISOString(), end: new Date().toISOString(), skipped: false }); }))];
+    const s = fastStep(f, now), act = (type, change, extra) => () => data.logFast(f.day, type, change, extra);
+    const h2 = (textContent) => make("h2", { textContent }), say = (textContent) => make("p", { className: "big say", textContent }), light = (textContent) => make("p", { className: "light", textContent });
+    const actions = (...b) => make("div", { className: "actions" }, ...b);
+    const ate = () => button("I ate something", "plain", () => { asking = true; render(); });
+    const bite = data.state.plan.snacks[f.log.length % data.state.plan.snacks.length];
+    const reward = (stop) => (stop.bite ? `a glass of water and ${data.state.plan.snacks[stop.at.getHours() % data.state.plan.snacks.length]}` : "a glass of water");
+
+    if (asking) {
+      const again = new Date(Date.now() + (f.end - f.start)), was = { from: f.start.toISOString() };
+      const close = (fn) => () => { asking = false; fn(); };
+      return [h2("What did you eat?"), say("One slip doesn\u2019t undo your day."),
+        actions(button("Something light, keep going", "primary", close(act("light")))),
+        light(`If it was a real meal, start over and finish ${fmtDay(localDay(again), { weekday: "long" })} at ${fmtClock(again)}, or stop here.`),
+        actions(button("Start over", "ghost", close(() => act("meal", { start: new Date().toISOString(), end: again.toISOString() }, was)())),
+          button("Stop here", "ghost", close(() => { data.logFast(f.day, "meal", {}, was); data.logFast(f.day, "stopped", { end: new Date().toISOString() }); }))),
+        button("Never mind", "plain", close(render))];
+    }
+    if (s.step === "wait") {
+      const left = say(""), hour = now.getHours(), late = hour >= 15 || hour < 4;
+      tick = (t) => { left.textContent = `Check back in ${fmtLeft((s.until - t) / 3600000)}`; };
+      return [h2(`Drink a big glass of water${late ? " or herbal tea" : ", tea or black coffee"}.`), left,
+        light("Hunger often fades if you give it a few minutes. If you feel dizzy or shaky, eat and end your fast."),
+        actions(button("It passed", "primary", act("passed")), button("I need a bite", "ghost", act("snack"))), ate()];
+    }
+    if (s.step === "still") return [h2("You waited it out."), say("Still hungry?"),
+      actions(button("No, it passed", "primary", act("passed")), button("Yes, still hungry", "ghost", act("snack"))), ate()];
+    if (s.step === "snack") return [h2("That\u2019s OK. Have a light bite:"), say(bite[0].toUpperCase() + bite.slice(1)), light("Eat it slowly. Your fast keeps going."),
+      actions(button("Had it", "primary", act("light")), button("Don\u2019t need it", "ghost", act("passed")))];
+    if (s.step === "reached") return [h2(s.stop.asleep ? "Good morning! You made it through the night." : "You made it!"), say(`${s.hours} hour${s.hours > 1 ? "s" : ""} in`),
+      light(`Your reward: ${reward(s.stop)}.`),
+      actions(button("Celebrate", "primary", () => { burst($("burst"), 40); data.logFast(f.day, "made"); }), button("I\u2019m hungry", "ghost", act("hungry"))), ate()];
+
+    const last = f.log.at(-1), cheer = last && now - Date.parse(last.at) < 120000 && CHEERS[last.type];
+    const head = h2(""), fill = make("i"), left = make("span"), next = s.stop?.at ?? f.end;
+    tick = (t) => {
+      head.textContent = `${s.stop ? s.stop.asleep ? "Next stop, after a night\u2019s sleep" : "Next stop" : "Last stretch"}: ${fmtLeft((next - t) / 3600000)}`;
+      fill.style.width = `${((t - f.start) / (f.end - f.start)) * 100}%`;
+      left.textContent = `${fmtLeft((f.end - t) / 3600000)} left`;
+    };
+    return [...(cheer ? [make("p", { className: "cheer", textContent: cheer })] : []), head, make("p", { className: "big", textContent: `Make it to ${fmtClock(next)}` }),
+      light(s.stop ? `Then celebrate with ${reward(s.stop)}.` : "Then your fast is done."),
+      make("div", { className: "bar" }, fill), make("div", { className: "ends" }, make("span", { textContent: `Fast ends ${fmtClock(f.end)}` }), left),
+      actions(button("I\u2019m hungry", "primary", act("hungry")), button("I ate something", "ghost", () => { asking = true; render(); })),
+      button("End early", "plain", () => { if (confirm("End this fast now?")) data.logFast(f.day, "stopped", { end: new Date().toISOString() }); })];
+  },
+  finished(f, box) {
+    box.className = "fast";
+    const h = Math.round((f.end - f.start) / 3600000), wins = hungerWins(f.log);
+    return [make("h2", { textContent: "You finished your fast!" }), make("p", { className: "big", textContent: `${h} hours done` }),
+      make("p", { className: "light", textContent: wins ? `You got through ${wins} hungry moment${wins > 1 ? "s" : ""}. Enjoy your next meal.` : "Enjoy your next meal." }),
+      make("div", { className: "actions" }, button("Celebrate", "primary", () => { burst($("burst"), 60); data.logFast(f.day, "seen"); }))];
   },
 };
+const CHEERS = { made: "Nice work. On to the next one.", passed: "You got through it. Nice work.", light: "Still going. A light bite is fine.", meal: "Fresh start. You\u2019ve got this." };
 
 /* ---- Progress ---- */
 let range = Number(localStorage.getItem("weigh-in-range") ?? 90), showAll = false;
@@ -252,6 +305,8 @@ function renderPlan(pts) {
   for (const k of ["short", "long"]) options($(k), span(...FAST_HOURS), (v) => `${v} hours`, plan[k]);
   options($("over"), [1, 2, 3, 4, 5], (v) => `${v} lb`, plan.over);
 
+  if (document.activeElement !== $("snacks")) $("snacks").value = plan.snacks.join("\n");
+
   const { session } = data.state;
   $("no-db").hidden = data.configured;
   $("signin").hidden = !data.configured || Boolean(session);
@@ -285,6 +340,7 @@ $("goal-up").onclick = bumpGoal(1);
 $("weekly-down").onclick = () => data.setPlan({ weekly: data.state.plan.weekly - 0.25 });
 $("weekly-up").onclick = () => data.setPlan({ weekly: data.state.plan.weekly + 0.25 });
 for (const k of ["short", "long", "over"]) $(k).onchange = () => data.setPlan({ [k]: Number($(k).value) });
+$("snacks").onchange = () => data.setPlan({ snacks: $("snacks").value.split("\n") });
 $("restart").onclick = () => {
   const last = series(data.entries()).at(-1);
   if (confirm(`Start your pace again from ${one(last.trend)} lb? Your weigh-ins and highest average stay the same.`)) data.setPlan({ startDay: last.day });

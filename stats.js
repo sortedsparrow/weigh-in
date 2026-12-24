@@ -12,7 +12,8 @@ export const FAST_HOURS = [8, 24]; // shortest and longest fast you can choose o
 const PICK_AHEAD = 6; // hours; how far ahead a fast can always start, even past midnight
 const MEAL_GAP = 4; // hours of normal eating between one fast and the next
 export const WEEKLY_MAX = 2; // lb
-export const newPlan = () => ({ goal: null, weekly: 1, startDay: null, short: 14, long: 16, over: 2 });
+export const SNACKS = ["a boiled egg", "a few slices of turkey", "a cheese stick", "a small handful of nuts"];
+export const newPlan = () => ({ goal: null, weekly: 1, startDay: null, short: 14, long: 16, over: 2, snacks: SNACKS });
 
 // One point per day, oldest first. lb = that day's average.
 // trend = the 7-day average: the mean of the daily averages in the 7 days ending that day.
@@ -89,23 +90,66 @@ export function startOptions(fasts, now = new Date()) {
   for (; slot <= until; slot.setMinutes(slot.getMinutes() + 30)) if (slot - first >= 10 * 60000) out.push(new Date(slot));
   return out;
 }
-export const makeFast = (start, hours) => ({ start: start.toISOString(), end: new Date(+start + hours * HOUR).toISOString(), skipped: false });
+export const makeFast = (start, hours) => ({ start: start.toISOString(), end: new Date(+start + hours * HOUR).toISOString(), skipped: false, log: [] });
 
-// What the Today screen should show about fasting. fasts: { day: {start, end, skipped} }.
-// state: active | scheduled | done | skipped | offer, or the pace kind when no fast is needed.
+// What the Today screen should show about fasting. fasts: { day: {start, end, skipped, log} }.
+// state: active | scheduled | finished (just completed, not yet seen) | done | skipped | offer, or the pace kind when no fast is needed.
 export function fastState(entries, plan, fasts, now = new Date()) {
   const current = Object.entries(fasts).find(([, f]) => !f.skipped && Date.parse(f.end) > now);
   if (current) {
     const [day, f] = current, start = new Date(f.start);
-    return { state: start > now ? "scheduled" : "active", day, start, end: new Date(f.end) };
+    return { state: start > now ? "scheduled" : "active", day, start, end: new Date(f.end), log: f.log ?? [] };
+  }
+  const recent = Object.entries(fasts).find(([, f]) => !f.skipped && f.log && now - Date.parse(f.end) < 12 * HOUR && !f.log.some((e) => e.type === "stopped" || e.type === "seen"));
+  if (recent) {
+    const [day, f] = recent;
+    return { state: "finished", day, start: new Date(f.start), end: new Date(f.end), log: f.log };
   }
   const day = fastDay(now), mine = fasts[day];
-  if (mine && !mine.skipped) return { state: "done", day };
+  if (mine && !mine.skipped) return { state: "done", day, early: Boolean(mine.log?.some((e) => e.type === "stopped")) };
   const { kind } = paceOn(entries, plan, dayNum(localDay(now)));
   if (kind !== "over" && kind !== "well") return { state: kind, day };
   if (mine) return { state: "skipped", day };
   return { state: "offer", day, well: kind === "well", hours: kind === "well" ? plan.long : plan.short };
 }
+
+// Stops along a fast: after 1 hour, 2 hours, 4 hours, then every 3 hours. Nights are one long stretch
+// to 7 AM. Most stops earn water; the first, the morning one and every fourth also earn a light bite.
+// The end of the fast is not a stop: it has its own screen.
+const BED = 23, WAKE = 7;
+export function fastStops(start, end) {
+  const stops = [];
+  for (let t = new Date(start), i = 0; ; i++) {
+    t = new Date(+t + [1, 1, 2][i] * HOUR || +t + 3 * HOUR);
+    const asleep = t.getHours() < WAKE || (t.getHours() >= BED && (t.getHours() > BED || t.getMinutes() > 0));
+    if (asleep) {
+      if (t.getHours() >= BED) t.setDate(t.getDate() + 1);
+      t.setHours(WAKE, 0, 0, 0);
+    }
+    if (end - t < HOUR / 2) return stops;
+    stops.push({ at: t, asleep, bite: asleep || i % 4 === 0 });
+  }
+}
+
+// What to show during a fast. log: [{ type, at }], oldest first:
+//   made (reached a stop) | hungry | passed | snack (offered a light bite) | light (ate one)
+//   meal (a real meal; from = when that try began) | stopped | seen
+// step: wait (drink, then see) | still (ask again) | snack | reached (a stop to tap off) | next
+export const HUNGER_WAIT = 15 * 60000;
+const UNANSWERED = 2 * HOUR; // after this, an unanswered hunger question is dropped
+export function fastStep({ start, end, log }, now = new Date()) {
+  const stops = fastStops(start, end), last = log.at(-1), age = last ? now - Date.parse(last.at) : 0;
+  if (last?.type === "hungry" && age < UNANSWERED) return age < HUNGER_WAIT ? { step: "wait", until: new Date(Date.parse(last.at) + HUNGER_WAIT) } : { step: "still" };
+  if (last?.type === "snack" && age < UNANSWERED) return { step: "snack" };
+  const made = Math.max(0, ...log.filter((e) => e.type === "made").map((e) => Date.parse(e.at)));
+  const past = stops.filter((s) => s.at <= now).at(-1);
+  if (past && past.at > made) return { step: "reached", stop: past, hours: Math.round((past.at - start) / HOUR) };
+  return { step: "next", stop: stops.find((s) => s.at > now) ?? null };
+}
+
+// Hungry moments that did not end in a real meal.
+export const hungerWins = (log) => log.filter((e, i) => e.type === "hungry"
+  && log.slice(i + 1).find((x) => x.type === "hungry" || x.type === "passed" || x.type === "light" || x.type === "meal")?.type !== "meal").length;
 
 // Keeps the lengths in range and the longer fast at least as long as the shorter one.
 // `changed` is the setting just edited; it is kept and the other moves.
@@ -113,7 +157,8 @@ export function tidyPlan(plan, changed) {
   const fit = (h) => Math.min(FAST_HOURS[1], Math.max(FAST_HOURS[0], h));
   let short = fit(plan.short), long = fit(plan.long);
   if (changed === "long") short = Math.min(short, long); else long = Math.max(long, short);
-  return { ...plan, short, long, weekly: Math.min(WEEKLY_MAX, Math.max(0.25, plan.weekly)) };
+  const snacks = (plan.snacks ?? []).map((s) => s.trim()).filter(Boolean);
+  return { ...plan, short, long, snacks: snacks.length ? snacks : SNACKS, weekly: Math.min(WEEKLY_MAX, Math.max(0.25, plan.weekly)) };
 }
 
 // Earlier versions saved clock times (stop eating, eat again). Turn those into lengths.
